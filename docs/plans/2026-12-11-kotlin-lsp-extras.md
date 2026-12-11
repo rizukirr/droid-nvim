@@ -157,7 +157,7 @@ end)
 - Modify: `lua/droid/lsp/kotlin/init.lua` (the `handlers` table inside `vim.lsp.config("kotlin_ls", ...)`)
 - Modify: `tests/lsp_spec.lua` (append at end of file)
 
-- [ ] Step 1: In `lua/droid/lsp/kotlin/sync.lua`, find the section header
+- [x] Step 1: In `lua/droid/lsp/kotlin/sync.lua`, find the section header
 
 ```lua
 ---------------------------------------------------------------------------
@@ -225,7 +225,7 @@ end
 
 ```
 
-- [ ] Step 2: In `lua/droid/lsp/kotlin/init.lua`, in the `handlers` table, after
+- [x] Step 2: In `lua/droid/lsp/kotlin/init.lua`, in the `handlers` table, after
 
 ```lua
             ["intellij/importLog"] = function(_, params, _)
@@ -244,7 +244,7 @@ add:
             end,
 ```
 
-- [ ] Step 3: Append to `tests/lsp_spec.lua`:
+- [x] Step 3: Append to `tests/lsp_spec.lua`:
 
 ```lua
 
@@ -306,9 +306,9 @@ check("import state ends an open import progress by phase", function()
 end)
 ```
 
-- [ ] Step 4: Run `nvim --headless -u NONE --cmd "set rtp+=." -l tests/lsp_spec.lua`
-- [ ] Step 5: Run `stylua --check lua tests`. If it exits non-zero, run `stylua lua tests` and run both commands again.
-- [ ] Step 6: Commit: `feat: say when kotlin-lsp waits for a build tool, and end import progress on every outcome`
+- [x] Step 4: Run `nvim --headless -u NONE --cmd "set rtp+=." -l tests/lsp_spec.lua`
+- [x] Step 5: Run `stylua --check lua tests`. If it exits non-zero, run `stylua lua tests` and run both commands again.
+- [x] Step 6: Commit: `feat: say when kotlin-lsp waits for a build tool, and end import progress on every outcome`
 
 ### Task 3: Inspection options form → verify: both test commands exit 0 and the lsp_spec output has a line starting `ok  edit options`
 
