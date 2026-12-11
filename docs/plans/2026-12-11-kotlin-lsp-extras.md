@@ -20,7 +20,7 @@
 - Modify: `README.md` (debugging section)
 - Modify: `tests/lsp_spec.lua` (append at end of file)
 
-- [ ] Step 1: In `lua/droid/lsp/dap.lua`, before the final `return M`, add:
+- [x] Step 1: In `lua/droid/lsp/dap.lua`, before the final `return M`, add:
 
 ```lua
 --- The lines of an `intellij/threadDump` answer.
@@ -73,7 +73,7 @@ function M.thread_dump()
 end
 ```
 
-- [ ] Step 2: In `lua/droid/lsp/commands.lua`, after the block
+- [x] Step 2: In `lua/droid/lsp/commands.lua`, after the block
 
 ```lua
     cmd("DroidGoToSuper", function()
@@ -91,13 +91,13 @@ add:
     end, {})
 ```
 
-- [ ] Step 3: In `README.md`, after the paragraph that ends with `Program output shows in the nvim-dap REPL and console. Requires \`kotlin_ls\` to be attached.`, add a blank line and:
+- [x] Step 3: In `README.md`, after the paragraph that ends with `Program output shows in the nvim-dap REPL and console. Requires \`kotlin_ls\` to be attached.`, add a blank line and:
 
 ```
 `:DroidThreadDump` opens the threads of the current debug session, with their stacks, in a scratch buffer. It works while the program runs or is paused.
 ```
 
-- [ ] Step 4: Append to `tests/lsp_spec.lua`:
+- [x] Step 4: Append to `tests/lsp_spec.lua`:
 
 ```lua
 
@@ -144,9 +144,9 @@ check("thread dump opens the answer in a buffer and warns without the capability
 end)
 ```
 
-- [ ] Step 5: Run `nvim --headless -u NONE --cmd "set rtp+=." -l tests/lsp_spec.lua`
-- [ ] Step 6: Run `stylua --check lua tests`. If it exits non-zero, run `stylua lua tests` and run both commands again.
-- [ ] Step 7: Commit: `feat: :DroidThreadDump shows the threads of a debug session`
+- [x] Step 5: Run `nvim --headless -u NONE --cmd "set rtp+=." -l tests/lsp_spec.lua`
+- [x] Step 6: Run `stylua --check lua tests`. If it exits non-zero, run `stylua lua tests` and run both commands again.
+- [x] Step 7: Commit: `feat: :DroidThreadDump shows the threads of a debug session`
 
 ### Task 2: Import status and state → verify: both test commands exit 0 and the lsp_spec output has lines starting `ok  import status` and `ok  import state`
 
