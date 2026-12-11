@@ -906,3 +906,45 @@ check("clean workspace deletes the remembered indexes and the cache", function()
     assert(vim.fn.isdirectory(cache) == 0, "cache kept")
     vim.fn.delete(tmp, "rf")
 end)
+
+check("thread dump opens the answer in a buffer and warns without the capability", function()
+    local droid_dap_dump = require "droid.lsp.dap"
+    assert(select(2, droid_dap_dump._thread_dump_lines {}) ~= nil)
+    local lines = assert(droid_dap_dump._thread_dump_lines { text = "main\n  at A.kt:1" })
+    assert(#lines == 2 and lines[2] == "  at A.kt:1", vim.inspect(lines))
+
+    local warned
+    local saved_notify = vim.notify
+    vim.notify = function(msg)
+        warned = msg
+    end
+    local session = {
+        capabilities = { supportsThreadDumpRequest = true },
+        request = function(_, command, _, cb)
+            assert(command == "intellij/threadDump")
+            cb(nil, { text = "Thread main\n  at Main.kt:3" })
+        end,
+    }
+    package.loaded.dap = {
+        session = function()
+            return session
+        end,
+    }
+    droid_dap_dump.thread_dump()
+    vim.wait(100)
+    local found
+    for _, b in ipairs(vim.api.nvim_list_bufs()) do
+        if vim.api.nvim_buf_get_name(b):find("droid://thread-dump/", 1, true) then
+            found = vim.api.nvim_buf_get_lines(b, 0, -1, false)
+        end
+    end
+    assert(found and found[1] == "Thread main", vim.inspect(found))
+
+    session.capabilities = {}
+    warned = nil
+    droid_dap_dump.thread_dump()
+    assert(warned and warned:find("cannot dump", 1, true), tostring(warned))
+
+    package.loaded.dap = nil
+    vim.notify = saved_notify
+end)

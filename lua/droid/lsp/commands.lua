@@ -236,6 +236,11 @@ function M.setup()
         require("droid.lsp.kotlin.super_declarations").go()
     end, {})
 
+    -- Dump the threads of the current nvim-dap session (Kotlin debug adapter)
+    cmd("DroidThreadDump", function()
+        require("droid.lsp.dap").thread_dump()
+    end, {})
+
     -- Export Workspace (Kotlin LSP specific)
     cmd("DroidExportWorkspace", function()
         local c = client.kotlin { bufnr = 0 }

@@ -216,4 +216,53 @@ function M.run_main(command)
     dap.run(config)
 end
 
+--- The lines of an `intellij/threadDump` answer.
+---@param body table|nil
+---@return string[]|nil lines, string|nil err
+function M._thread_dump_lines(body)
+    local text = type(body) == "table" and body.text or nil
+    if type(text) ~= "string" then
+        return nil, "the debug adapter sent no thread dump"
+    end
+    return vim.split(text, "\r?\n")
+end
+
+--- Dump the threads of the current nvim-dap session into a scratch buffer,
+--- as the reference client threadDump.ts does. The server answers whether
+--- the program is paused or running.
+function M.thread_dump()
+    local ok, dap = pcall(require, "dap")
+    if not ok then
+        vim.notify("droid.nvim: thread dumps need nvim-dap", vim.log.levels.WARN)
+        return
+    end
+    local session = dap.session()
+    if not session then
+        vim.notify("droid.nvim: no debug session", vim.log.levels.WARN)
+        return
+    end
+    if not (session.capabilities or {}).supportsThreadDumpRequest then
+        vim.notify("droid.nvim: this debug session cannot dump its threads", vim.log.levels.WARN)
+        return
+    end
+    session:request("intellij/threadDump", vim.empty_dict(), function(err, body)
+        vim.schedule(function()
+            local lines, why = nil, err and (err.message or tostring(err))
+            if not why then
+                lines, why = M._thread_dump_lines(body)
+            end
+            if not lines then
+                vim.notify("droid.nvim: Cannot get the thread dump: " .. tostring(why), vim.log.levels.ERROR)
+                return
+            end
+            local buf = vim.api.nvim_create_buf(true, true)
+            vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+            vim.bo[buf].modifiable = false
+            vim.bo[buf].bufhidden = "wipe"
+            pcall(vim.api.nvim_buf_set_name, buf, "droid://thread-dump/" .. os.date "%H:%M:%S")
+            vim.cmd("botright sbuffer " .. buf)
+        end)
+    end)
+end
+
 return M

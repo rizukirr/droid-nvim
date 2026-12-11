@@ -334,6 +334,8 @@ There are two configuration types. `intellij_jvm` runs the main class on a plain
 
 A configuration can also set `args`, `vmArgs`, `cwd`, `env`, `envFile` and `stepFilters`. A Gradle configuration takes `gradleArgs` too. A relative `cwd` or `envFile` starts at the project root. Program output shows in the nvim-dap REPL and console. Requires `kotlin_ls` to be attached.
 
+`:DroidThreadDump` opens the threads of the current debug session, with their stacks, in a scratch buffer. It works while the program runs or is paused.
+
 ### Editor experience (Kotlin)
 
 Small quality-of-life features for editing `.kt` buffers. Everything below is on
