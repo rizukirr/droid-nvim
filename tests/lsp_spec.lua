@@ -817,3 +817,20 @@ check("init options carry runMainCodeLens and the completion case sensitivity", 
     local set = kotlin_lsp._init_options { completion_case_sensitivity = "none" }
     assert(set.completion and set.completion.caseSensitivity == "none", vim.inspect(set))
 end)
+
+check("run-main lens arguments become a launch configuration", function()
+    local droid_dap_lens = require "droid.lsp.dap"
+    local g = droid_dap_lens._run_main_config {
+        mainClass = "com.example.AppKt",
+        uri = "file:///p/app/src/main/kotlin/App.kt",
+        noDebug = true,
+        tool = "gradle",
+    }
+    assert(g.type == "intellij_gradle" and g.request == "launch", vim.inspect(g))
+    assert(g.name == "AppKt" and g.mainClass == "com.example.AppKt", vim.inspect(g))
+    assert(g.file == "/p/app/src/main/kotlin/App.kt" and g.tool == "gradle" and g.noDebug == true, vim.inspect(g))
+
+    local j = droid_dap_lens._run_main_config { mainClass = "Main", noDebug = false, tool = vim.NIL }
+    assert(j.type == "intellij_jvm" and j.name == "Main" and j.noDebug == false, vim.inspect(j))
+    assert(j.file == nil and j.tool == nil, vim.inspect(j))
+end)

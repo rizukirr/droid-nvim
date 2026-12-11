@@ -437,6 +437,12 @@ function M.start(cfg)
         root_markers = root_markers,
         settings = settings,
         init_options = init_opts,
+        -- The command of the Run and Debug lenses above `main`.
+        commands = {
+            ["intellij.jvm.runMain"] = function(command)
+                require("droid.lsp.dap").run_main(command)
+            end,
+        },
         capabilities = {
             textDocument = {
                 inlayHint = { dynamicRegistration = true },
@@ -490,6 +496,19 @@ function M.start(cfg)
                 local c = vim.lsp.get_client_by_id(ev.data.client_id)
                 if c and c.name == "kotlin_ls" and c:supports_method "textDocument/inlayHint" then
                     vim.lsp.inlay_hint.enable(true, { bufnr = ev.buf })
+                end
+            end,
+        })
+    end
+
+    -- Show code lenses (Run and Debug above `main`) when kotlin_ls attaches
+    if kotlin_cfg.code_lens ~= false then
+        vim.api.nvim_create_autocmd("LspAttach", {
+            group = vim.api.nvim_create_augroup("DroidKotlinCodeLens", { clear = true }),
+            callback = function(ev)
+                local c = vim.lsp.get_client_by_id(ev.data.client_id)
+                if c and c.name == "kotlin_ls" and c:supports_method "textDocument/codeLens" then
+                    vim.lsp.codelens.enable(true, { bufnr = ev.buf })
                 end
             end,
         })

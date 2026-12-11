@@ -1,6 +1,7 @@
---- Dependency-free DAP helper for droid.nvim.
---- Ships adapters and configurations only. This module NEVER `require`s
---- nvim-dap. Users wire it into their own nvim-dap config:
+--- DAP helper for droid.nvim.
+--- Ships adapters and configurations. It requires nvim-dap only in
+--- `run_main`, when a Run or Debug lens runs. Users wire it into their own
+--- nvim-dap config:
 ---   local droid_dap = require "droid.lsp.dap"
 ---   for type, adapter in pairs(droid_dap.adapters()) do
 ---     dap.adapters[type] = adapter
@@ -172,6 +173,47 @@ function M.default_configs()
             file = "${file}",
         },
     }
+end
+
+--- The launch configuration of a Run or Debug lens, as the reference client
+--- dap.ts runMainFromLens builds it.
+---@param args { mainClass: string, uri?: string, noDebug?: boolean, tool?: string }
+---@return table
+function M._run_main_config(args)
+    local config = {
+        type = args.tool == "gradle" and M.GRADLE or M.JVM,
+        request = "launch",
+        name = args.mainClass:match "[^.]+$" or "Run main",
+        mainClass = args.mainClass,
+        noDebug = args.noDebug == true,
+    }
+    if type(args.uri) == "string" then
+        config.file = vim.uri_to_fname(args.uri)
+    end
+    -- The tool as the server named it, so the server knows the lens asked for it.
+    if type(args.tool) == "string" then
+        config.tool = args.tool
+    end
+    return config
+end
+
+--- The `intellij.jvm.runMain` command of a Run or Debug lens.
+---@param command lsp.Command
+function M.run_main(command)
+    local args = command.arguments and command.arguments[1]
+    if type(args) ~= "table" or type(args.mainClass) ~= "string" then
+        return
+    end
+    local ok, dap = pcall(require, "dap")
+    if not ok then
+        vim.notify("droid.nvim: Run and Debug lenses need nvim-dap", vim.log.levels.WARN)
+        return
+    end
+    local config = M._run_main_config(args)
+    if not dap.adapters[config.type] then
+        dap.adapters[config.type] = M.adapter()
+    end
+    dap.run(config)
 end
 
 return M

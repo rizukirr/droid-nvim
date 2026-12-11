@@ -119,6 +119,7 @@ require("droid").setup({
             -- Hide a code only on declarations carrying one of the annotations
             suppress_when_annotated = { FunctionName = { "Composable" } },
             completion_case_sensitivity = nil, -- "none", "firstLetter" or "all"; nil keeps the server default
+            code_lens = true,              -- Run/Debug lenses above main (running one needs nvim-dap)
             inlay_hints = {
                 enabled = true,
                 parameters = true,
