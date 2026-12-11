@@ -776,3 +776,36 @@ check("Go to Test drops a whole-file target its declaration already covers", fun
     assert(related._no_results_message { isTest = false, sourceName = "Calculator" } == "No tests found for Calculator")
     assert(related._no_results_message { isTest = true, sourceName = vim.NIL } == "No test subjects found")
 end)
+
+local super = require "droid.lsp.kotlin.super_declarations"
+
+check("Go to Super notifies for none, jumps for one and picks for several", function()
+    local loc = function(uri, line)
+        return { uri = uri, range = { start = { line = line, character = 0 }, ["end"] = { line = line, character = 3 } } }
+    end
+    local notified, shown, picked
+    local saved_notify, saved_show, saved_select = vim.notify, vim.lsp.util.show_document, vim.ui.select
+    vim.notify = function(msg)
+        notified = msg
+    end
+    vim.lsp.util.show_document = function(l)
+        shown = l
+    end
+    vim.ui.select = function(items)
+        picked = items
+    end
+
+    super._show({ { targets = {} } }, "utf-16")
+    assert(notified == super.NO_RESULTS, tostring(notified))
+    super._show(vim.NIL, "utf-16")
+
+    local a = loc("file:///p/Base.kt", 4)
+    super._show({ { targets = { { location = a, implements = false } } } }, "utf-16")
+    assert(shown == a, vim.inspect(shown))
+
+    local b = loc("file:///p/Iface.kt", 2)
+    super._show({ { targets = { { location = a, implements = false }, { location = b, implements = true } } } }, "utf-16")
+    assert(picked and #picked == 2 and picked[2] == b, vim.inspect(picked))
+
+    vim.notify, vim.lsp.util.show_document, vim.ui.select = saved_notify, saved_show, saved_select
+end)

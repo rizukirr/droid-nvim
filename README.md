@@ -494,6 +494,7 @@ These commands work in `.kt` and `.groovy` buffers with their respective LSP att
 | `:DroidWorkspaceSymbols` | Workspace symbol search (opens location list - navigate with `:lnext`, `:lprev`) |
 | `:DroidReferences` | Find all references (opens quickfix list - navigate with `:cnext`, `:cprev`, `:cfirst`, `:clast`) |
 | `:DroidGoToTest` | Jump from a class to its tests, or from a test to the class it tests (Kotlin only) |
+| `:DroidGoToSuper` | Jump to the declaration the one at the cursor overrides or implements (Kotlin only) |
 | `:DroidCallHierarchy [incoming\|outgoing]` | Calls to the symbol under the cursor, or calls it makes (default `incoming`) |
 | `:DroidTypeHierarchy [subtypes\|supertypes]` | Implementations of the type under the cursor, or its base types (default `subtypes`) |
 | `:DroidRename` | Rename symbol |
