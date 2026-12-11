@@ -213,7 +213,7 @@ end)
 - Modify: `lua/droid/lsp/dap.lua`
 - Modify: `tests/lsp_spec.lua`
 
-- [ ] Step 1: In `lua/droid/lsp/dap.lua`, in `M.thread_dump`, replace:
+- [x] Step 1: In `lua/droid/lsp/dap.lua`, in `M.thread_dump`, replace:
 
 ```lua
             if not lines then
@@ -242,7 +242,7 @@ with:
             end
 ```
 
-- [ ] Step 2: In `tests/lsp_spec.lua`, directly after the `end)` that closes the check named `stopping kotlin-lsp ends droid's debug sessions first`, add:
+- [x] Step 2: In `tests/lsp_spec.lua`, directly after the `end)` that closes the check named `stopping kotlin-lsp ends droid's debug sessions first`, add:
 
 ```lua
 
@@ -272,7 +272,7 @@ check("thread dump explains a canceled answer", function()
         return warned
     end
     local open = dump("canceled", false)
-    assert(open and open:find("still starting", 1, true), tostring(open))
+    assert(open and open:find("still be starting", 1, true), tostring(open))
     local closed = dump("canceled", true)
     assert(closed == nil, tostring(closed))
     local other = dump("the VM is gone", false)
@@ -282,8 +282,8 @@ check("thread dump explains a canceled answer", function()
 end)
 ```
 
-- [ ] Step 3: Run `stylua lua tests`, then `nvim --headless -u NONE --cmd "set rtp+=." -l tests/lsp_spec.lua` and `stylua --check lua tests`.
-- [ ] Step 4: Commit `lua/droid/lsp/dap.lua` and `tests/lsp_spec.lua` with the message `fix: say a thread dump may come too early instead of canceled`.
+- [x] Step 3: Run `stylua lua tests`, then `nvim --headless -u NONE --cmd "set rtp+=." -l tests/lsp_spec.lua` and `stylua --check lua tests`.
+- [x] Step 4: Commit `lua/droid/lsp/dap.lua` and `tests/lsp_spec.lua` with the message `fix: say a thread dump may come too early instead of canceled`.
 
 ### Task 4: README Android section matches kotlin-lsp 271.3588.0 → verify: `sed -n '/What may not work/,/Workarounds/p' README.md | grep -ciE 'definition|references|workspace symbol'` prints 0, and `grep -c 'Android Gradle Plugin (experimental)' README.md` prints at least 1
 
