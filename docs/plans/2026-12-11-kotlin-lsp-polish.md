@@ -118,7 +118,7 @@ end)
 - Modify: `lua/droid/lsp/kotlin/init.lua`
 - Modify: `tests/lsp_spec.lua`
 
-- [ ] Step 1: In `lua/droid/lsp/dap.lua`, directly above the line `--- Dump the threads of the current nvim-dap session into a scratch buffer,`, add:
+- [x] Step 1: In `lua/droid/lsp/dap.lua`, directly above the line `--- Dump the threads of the current nvim-dap session into a scratch buffer,`, add:
 
 ```lua
 --- End droid's nvim-dap sessions and the programs they run, before the
@@ -149,13 +149,13 @@ end
 
 ```
 
-- [ ] Step 2: In `lua/droid/lsp/kotlin/init.lua`, in `function M.stop(on_done, opts)`, make this the first line of the body, before `local caller_done = on_done or function() end`:
+- [x] Step 2: In `lua/droid/lsp/kotlin/init.lua`, in `function M.stop(on_done, opts)`, make this the first line of the body, before `local caller_done = on_done or function() end`:
 
 ```lua
     require("droid.lsp.dap").end_sessions(3000)
 ```
 
-- [ ] Step 3: In `tests/lsp_spec.lua`, directly after the `end)` that closes the check named `import progress skips stack frames`, add:
+- [x] Step 3: In `tests/lsp_spec.lua`, directly after the `end)` that closes the check named `import progress skips stack frames`, add:
 
 ```lua
 
@@ -202,8 +202,8 @@ check("stopping kotlin-lsp ends droid's debug sessions first", function()
 end)
 ```
 
-- [ ] Step 4: Run `stylua lua tests`, then `nvim --headless -u NONE --cmd "set rtp+=." -l tests/lsp_spec.lua` and `stylua --check lua tests`.
-- [ ] Step 5: Commit `lua/droid/lsp/dap.lua`, `lua/droid/lsp/kotlin/init.lua` and `tests/lsp_spec.lua` with the message `fix: end droid's debug sessions before stopping kotlin-lsp`.
+- [x] Step 4: Run `stylua lua tests`, then `nvim --headless -u NONE --cmd "set rtp+=." -l tests/lsp_spec.lua` and `stylua --check lua tests`.
+- [x] Step 5: Commit `lua/droid/lsp/dap.lua`, `lua/droid/lsp/kotlin/init.lua` and `tests/lsp_spec.lua` with the message `fix: end droid's debug sessions before stopping kotlin-lsp`.
 
 ### Task 3: A canceled thread dump on an open session says the program may still be starting → verify: `nvim --headless -u NONE --cmd "set rtp+=." -l tests/lsp_spec.lua` exits 0 and its output has at least 1 line matching `^ok  thread dump explains a canceled answer`, and `stylua --check lua tests` exits 0
 
