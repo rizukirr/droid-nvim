@@ -10,6 +10,7 @@ M.capabilities = {
     actionChooser = true,
     copyToClipboard = true,
     runEditorCommand = true,
+    editOptions = true,
 }
 
 --- Initialization options that change how the server offers fixes.
@@ -137,6 +138,9 @@ M.handlers = {
     ["intellij/runEditorCommand"] = M.run_editor_command,
     ["intellij/chooseAction"] = M.choose_action,
     ["intellij/showConflicts"] = M.show_conflicts,
+    ["intellij/editOptions"] = function(err, params, ctx)
+        return require("droid.lsp.kotlin.edit_options").handler(err, params, ctx)
+    end,
 }
 
 return M

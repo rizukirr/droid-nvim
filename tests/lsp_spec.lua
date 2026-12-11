@@ -1008,3 +1008,86 @@ check("import state ends an open import progress by phase", function()
     assert(last == nil, vim.inspect(last))
     client.kotlin, vim.lsp.handlers["$/progress"] = saved_kotlin, saved_progress
 end)
+
+local edit_options = require "droid.lsp.kotlin.edit_options"
+
+check("edit options flattens the form, applies edits and cancels with an empty object", function()
+    local components = {
+        {
+            kind = "group",
+            label = "Group",
+            children = {
+                { kind = "checkbox", bindId = "strict", label = "<b>Strict</b> mode" },
+                { kind = "number", bindId = "max", prefix = "Max length", suffix = "", min = 1, max = 200 },
+            },
+        },
+        { kind = "radioButton", bindId = "style", key = "a", label = "Style A" },
+        { kind = "radioButton", bindId = "style", key = "b", label = "Style B" },
+        { kind = "separator" },
+        { kind = "checkboxPanel", checkboxes = { { bindId = "inner", label = "Inner" } } },
+        {
+            kind = "table",
+            label = "Pairs",
+            columns = { { bindId = "left", name = "Left" }, { bindId = "right", name = "Right" } },
+        },
+    }
+    local fields = edit_options._fields(components)
+    local kinds = vim.tbl_map(function(f)
+        return f.kind
+    end, fields)
+    assert(vim.deep_equal(kinds, { "checkbox", "number", "radio", "checkbox", "table" }), vim.inspect(kinds))
+    assert(fields[1].label == "Strict mode" and fields[3].label == "Style A / Style B", vim.inspect(fields))
+
+    -- Scripted answers: each select picks by a predicate, each input returns a string.
+    local script = {}
+    local saved_select, saved_input = vim.ui.select, vim.ui.input
+    vim.ui.select = function(items, opts, cb)
+        local step = table.remove(script, 1)
+        for _, it in ipairs(items) do
+            if step(it, opts.format_item(it)) then
+                return cb(it)
+            end
+        end
+        cb(nil)
+    end
+    vim.ui.input = function(_, cb)
+        cb(table.remove(script, 1))
+    end
+    local function pick(text)
+        return function(_, shown)
+            return shown:find(text, 1, true) == 1
+        end
+    end
+
+    local params = {
+        title = "Options",
+        components = components,
+        values = { strict = false, max = 80, style = "a", inner = true, left = { "x" }, right = { vim.NIL } },
+        okLabel = "OK",
+        cancelLabel = "Cancel",
+    }
+    script = {
+        pick "Strict mode",
+        pick "Max length",
+        "120",
+        pick "Pairs",
+        pick "Add row",
+        "k | v",
+        pick "Done",
+        pick "OK",
+    }
+    local result = coroutine.wrap(function()
+        return edit_options.handler(nil, params)
+    end)()
+    local v = result.values
+    assert(v.strict == true and v.max == 120 and v.style == "a", vim.inspect(v))
+    assert(vim.deep_equal(v.left, { "x", "k" }) and vim.deep_equal(v.right, { "", "v" }), vim.inspect(v))
+
+    script = { pick "Cancel" }
+    local cancelled = coroutine.wrap(function()
+        return edit_options.handler(nil, params)
+    end)()
+    assert(next(cancelled) == nil and vim.json.encode(cancelled) == "{}", vim.inspect(cancelled))
+
+    vim.ui.select, vim.ui.input = saved_select, saved_input
+end)
