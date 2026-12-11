@@ -319,7 +319,7 @@ end)
 - Modify: `lua/droid/lsp/kotlin/extensions.lua` (`M.capabilities` and `M.handlers`)
 - Modify: `tests/lsp_spec.lua` (append at end of file)
 
-- [ ] Step 1: Create `lua/droid/lsp/kotlin/edit_options.lua`:
+- [x] Step 1: Create `lua/droid/lsp/kotlin/edit_options.lua`:
 
 ```lua
 --- kotlin-lsp's `intellij/editOptions` request: a form for the options of a
@@ -662,7 +662,7 @@ end
 return M
 ```
 
-- [ ] Step 2: In `lua/droid/lsp/kotlin/extensions.lua`, replace
+- [x] Step 2: In `lua/droid/lsp/kotlin/extensions.lua`, replace
 
 ```lua
     copyToClipboard = true,
@@ -679,7 +679,7 @@ with
 }
 ```
 
-- [ ] Step 3: In `lua/droid/lsp/kotlin/extensions.lua`, replace
+- [x] Step 3: In `lua/droid/lsp/kotlin/extensions.lua`, replace
 
 ```lua
     ["intellij/showConflicts"] = M.show_conflicts,
@@ -696,7 +696,7 @@ with
 }
 ```
 
-- [ ] Step 4: Append to `tests/lsp_spec.lua`:
+- [x] Step 4: Append to `tests/lsp_spec.lua`:
 
 ```lua
 
@@ -784,6 +784,6 @@ check("edit options flattens the form, applies edits and cancels with an empty o
 end)
 ```
 
-- [ ] Step 5: Run `nvim --headless -u NONE --cmd "set rtp+=." -l tests/lsp_spec.lua`
-- [ ] Step 6: Run `stylua --check lua tests`. If it exits non-zero, run `stylua lua tests` and run both commands again.
-- [ ] Step 7: Commit: `feat: answer kotlin-lsp's inspection options form with vim.ui prompts`
+- [x] Step 5: Run `nvim --headless -u NONE --cmd "set rtp+=." -l tests/lsp_spec.lua`
+- [x] Step 6: Run `stylua --check lua tests`. If it exits non-zero, run `stylua lua tests` and run both commands again.
+- [x] Step 7: Commit: `feat: answer kotlin-lsp's inspection options form with vim.ui prompts`
