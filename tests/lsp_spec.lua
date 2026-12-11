@@ -1074,6 +1074,41 @@ check("stopping kotlin-lsp ends droid's debug sessions first", function()
     assert(called and done, vim.inspect { called = called, done = done })
 end)
 
+check("thread dump explains a canceled answer", function()
+    local droid_dap_cancel = require "droid.lsp.dap"
+    local warned
+    local saved_notify = vim.notify
+    vim.notify = function(msg)
+        warned = msg
+    end
+    local answer
+    local session = {
+        capabilities = { supportsThreadDumpRequest = true },
+        request = function(_, _, _, cb)
+            cb({ message = answer }, nil)
+        end,
+    }
+    package.loaded.dap = {
+        session = function()
+            return session
+        end,
+    }
+    local function dump(message, closed)
+        answer, session.closed, warned = message, closed, nil
+        droid_dap_cancel.thread_dump()
+        vim.wait(100)
+        return warned
+    end
+    local open = dump("canceled", false)
+    assert(open and open:find("still be starting", 1, true), tostring(open))
+    local closed = dump("canceled", true)
+    assert(closed == nil, tostring(closed))
+    local other = dump("the VM is gone", false)
+    assert(other and other:find("Cannot get the thread dump: the VM is gone", 1, true), tostring(other))
+    package.loaded.dap = nil
+    vim.notify = saved_notify
+end)
+
 local edit_options = require "droid.lsp.kotlin.edit_options"
 
 check("edit options flattens the form, applies edits and cancels with an empty object", function()

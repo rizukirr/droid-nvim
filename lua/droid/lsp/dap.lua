@@ -278,6 +278,17 @@ function M.thread_dump()
                 lines, why = M._thread_dump_lines(body)
             end
             if not lines then
+                if why == "canceled" then
+                    -- The reference client reads "canceled" as a stopped
+                    -- session. An open one has not started its program yet.
+                    if not session.closed then
+                        vim.notify(
+                            "droid.nvim: the program may still be starting, run :DroidThreadDump again in a moment",
+                            vim.log.levels.WARN
+                        )
+                    end
+                    return
+                end
                 vim.notify("droid.nvim: Cannot get the thread dump: " .. tostring(why), vim.log.levels.ERROR)
                 return
             end
