@@ -354,6 +354,11 @@ end
 function M._init_options(kotlin_cfg)
     local opts = vim.deepcopy(extensions.init_options)
     opts.defaultSdk = kotlin_cfg.jdk_for_symbol_resolution
+    -- droid handles the `intellij.jvm.runMain` command of the Run/Debug lenses.
+    opts.runMainCodeLens = true
+    if kotlin_cfg.completion_case_sensitivity then
+        opts.completion = { caseSensitivity = kotlin_cfg.completion_case_sensitivity }
+    end
     return opts
 end
 

@@ -809,3 +809,11 @@ check("Go to Super notifies for none, jumps for one and picks for several", func
 
     vim.notify, vim.lsp.util.show_document, vim.ui.select = saved_notify, saved_show, saved_select
 end)
+
+check("init options carry runMainCodeLens and the completion case sensitivity", function()
+    local opts = kotlin_lsp._init_options {}
+    assert(opts.runMainCodeLens == true, vim.inspect(opts))
+    assert(opts.completion == nil, vim.inspect(opts))
+    local set = kotlin_lsp._init_options { completion_case_sensitivity = "none" }
+    assert(set.completion and set.completion.caseSensitivity == "none", vim.inspect(set))
+end)

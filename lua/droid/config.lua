@@ -29,9 +29,12 @@ local defaults = {
             root_markers = nil, -- Override root detection
             suppress_diagnostics = {}, -- Diagnostic codes to hide, e.g. { "PackageDirectoryMismatch" }
             -- Codes to hide only on declarations carrying one of the annotations.
-            -- kotlin-lsp has no Compose support, so it reports every @Composable
-            -- function as badly named; Android Studio and ktlint both exempt them.
+            -- kotlin-lsp before 271.3588.0 reports every @Composable function as
+            -- badly named. 271.3588.0 fixed it, and the rule stays for older servers.
             suppress_when_annotated = { FunctionName = { "Composable" } },
+            -- Case matching of completion: "none", "firstLetter" or "all". nil keeps
+            -- the server default, "firstLetter". Applies after :DroidLspRestart.
+            completion_case_sensitivity = nil,
             -- Share one kotlin-lsp between Neovim instances on the same project
             -- through the lsp-router that ships with kotlin-lsp 271+. The server
             -- outlives Neovim and exits 10s after its last client leaves.
