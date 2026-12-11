@@ -17,7 +17,7 @@
 - Modify: `lua/droid/lsp/kotlin/sync.lua`
 - Modify: `tests/lsp_spec.lua`
 
-- [ ] Step 1: In `lua/droid/lsp/kotlin/sync.lua`, directly above the line `--- Handle one \`intellij/importLog\` notification.`, add:
+- [x] Step 1: In `lua/droid/lsp/kotlin/sync.lua`, directly above the line `--- Handle one \`intellij/importLog\` notification.`, add:
 
 ```lua
 --- Whether a line of Gradle output is a frame of a stack trace, with or
@@ -31,7 +31,7 @@ end
 
 ```
 
-- [ ] Step 2: In `M.on_import_log` of the same file, replace this block:
+- [x] Step 2: In `M.on_import_log` of the same file, replace this block:
 
 ```lua
     -- A message can carry many lines of Gradle output. Progress shows one
@@ -78,7 +78,7 @@ with:
     elseif progress_open then
 ```
 
-- [ ] Step 3: In `tests/lsp_spec.lua`, directly after the `end)` that closes the check named `import state ends an open import progress by phase`, add:
+- [x] Step 3: In `tests/lsp_spec.lua`, directly after the `end)` that closes the check named `import state ends an open import progress by phase`, add:
 
 ```lua
 
@@ -106,8 +106,8 @@ check("import progress skips stack frames", function()
 end)
 ```
 
-- [ ] Step 4: Run `stylua lua tests`, then `nvim --headless -u NONE --cmd "set rtp+=." -l tests/lsp_spec.lua` and `stylua --check lua tests`.
-- [ ] Step 5: Commit `lua/droid/lsp/kotlin/sync.lua` and `tests/lsp_spec.lua` with the message `fix: keep stack frames out of the kotlin import progress`.
+- [x] Step 4: Run `stylua lua tests`, then `nvim --headless -u NONE --cmd "set rtp+=." -l tests/lsp_spec.lua` and `stylua --check lua tests`.
+- [x] Step 5: Commit `lua/droid/lsp/kotlin/sync.lua` and `tests/lsp_spec.lua` with the message `fix: keep stack frames out of the kotlin import progress`.
 
 ### Task 2: droid ends its debug sessions before it stops kotlin-lsp → verify: `nvim --headless -u NONE --cmd "set rtp+=." -l tests/lsp_spec.lua` exits 0 and its output has at least 1 line matching `^ok  stopping kotlin-lsp ends droid's debug sessions first`, and `stylua --check lua tests` exits 0
 
