@@ -21,7 +21,7 @@
 - Modify: `README.md:496` (add a row after the `:DroidGoToTest` row)
 - Modify: `tests/lsp_spec.lua` (append at end of file)
 
-- [ ] Step 1: Create `lua/droid/lsp/kotlin/super_declarations.lua`:
+- [x] Step 1: Create `lua/droid/lsp/kotlin/super_declarations.lua`:
 
 ```lua
 --- Go to Super through kotlin-lsp's `intellij/superDeclarations`, as the
@@ -98,7 +98,7 @@ end
 return M
 ```
 
-- [ ] Step 2: In `lua/droid/lsp/commands.lua`, after the `DroidGoToTest` block (the `end, {})` that closes it), add:
+- [x] Step 2: In `lua/droid/lsp/commands.lua`, after the `DroidGoToTest` block (the `end, {})` that closes it), add:
 
 ```lua
 
@@ -108,13 +108,13 @@ return M
     end, {})
 ```
 
-- [ ] Step 3: In `README.md`, after the `| \`:DroidGoToTest\` | ...` table row, add:
+- [x] Step 3: In `README.md`, after the `| \`:DroidGoToTest\` | ...` table row, add:
 
 ```
 | `:DroidGoToSuper` | Jump to the declaration the one at the cursor overrides or implements (Kotlin only) |
 ```
 
-- [ ] Step 4: Append to `tests/lsp_spec.lua`:
+- [x] Step 4: Append to `tests/lsp_spec.lua`:
 
 ```lua
 
@@ -152,8 +152,8 @@ check("Go to Super notifies for none, jumps for one and picks for several", func
 end)
 ```
 
-- [ ] Step 5: Run `nvim --headless -u NONE --cmd "set rtp+=." -l tests/lsp_spec.lua`
-- [ ] Step 6: Commit: `feat: :DroidGoToSuper jumps to the declaration a member overrides`
+- [x] Step 5: Run `nvim --headless -u NONE --cmd "set rtp+=." -l tests/lsp_spec.lua`
+- [x] Step 6: Commit: `feat: :DroidGoToSuper jumps to the declaration a member overrides`
 
 ### Task 2: Init options and the Compose comment → verify: the test command exits 0 and its output contains a line starting `ok  init options carry runMainCodeLens`
 
