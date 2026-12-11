@@ -211,7 +211,7 @@ end)
 - Modify: `README.md` (the `:DroidCleanWorkspace` table row)
 - Modify: `tests/lsp_spec.lua` (append at end of file)
 
-- [ ] Step 1: In `lua/droid/lsp/init.lua`, replace
+- [x] Step 1: In `lua/droid/lsp/init.lua`, replace
 
 ```lua
     M.stop(function()
@@ -236,13 +236,13 @@ with
         if vim.fn.isdirectory(kotlin_dir) == 1 then
 ```
 
-- [ ] Step 2: In `README.md`, replace the table row starting `| \`:DroidCleanWorkspace\` |` with:
+- [x] Step 2: In `README.md`, replace the table row starting `| \`:DroidCleanWorkspace\` |` with:
 
 ```
 | `:DroidCleanWorkspace` | Stop all LSPs, shared Kotlin servers included, and clean cached workspaces and their kotlin-lsp indexes |
 ```
 
-- [ ] Step 3: Append to `tests/lsp_spec.lua`:
+- [x] Step 3: Append to `tests/lsp_spec.lua`:
 
 ```lua
 
@@ -267,6 +267,6 @@ check("clean workspace deletes the remembered indexes and the cache", function()
 end)
 ```
 
-- [ ] Step 4: Run `nvim --headless -u NONE --cmd "set rtp+=." -l tests/lsp_spec.lua`
-- [ ] Step 5: Run `stylua --check lua tests`. If it exits non-zero, run `stylua lua tests` and run both commands again.
-- [ ] Step 6: Commit: `fix: :DroidCleanWorkspace also deletes the kotlin-lsp indexes`
+- [x] Step 4: Run `nvim --headless -u NONE --cmd "set rtp+=." -l tests/lsp_spec.lua`
+- [x] Step 5: Run `stylua --check lua tests`. If it exits non-zero, run `stylua lua tests` and run both commands again.
+- [x] Step 6: Commit: `fix: :DroidCleanWorkspace also deletes the kotlin-lsp indexes`
