@@ -480,6 +480,12 @@ function M.start(cfg)
             ["intellij/importLog"] = function(_, params, _)
                 sync.on_import_log(kotlin_cfg, params)
             end,
+            ["intellij/workspaceImportStatus"] = function(_, params, _)
+                sync.on_import_status(params)
+            end,
+            ["intellij/workspaceImportState"] = function(_, params, _)
+                sync.on_import_state(params)
+            end,
             -- kotlin-lsp reports unresolved dependencies as one message listing
             -- every jar, which overflows the cmdline and forces a hit-enter
             -- prompt. Keep the detail in the log buffer and say one line.

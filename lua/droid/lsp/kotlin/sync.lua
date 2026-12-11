@@ -190,6 +190,61 @@ function M.on_show_message(params)
 end
 
 ---------------------------------------------------------------------------
+-- workspaceImportStatus and workspaceImportState
+---------------------------------------------------------------------------
+
+--- Folders warned about since their build-tool prompt was dismissed.
+local warned_blocked = {}
+
+--- Handle `intellij/workspaceImportStatus`. A folder with both Gradle and
+--- Maven waits for the user to pick one in the server's prompt. Once that
+--- prompt is dismissed nothing imports, so say how to get it back: a reload
+--- makes the server ask again.
+---@param params table { blockedFolders: { folderUri: string, reason: string, candidates: string[], dismissed: boolean }[] }
+function M.on_import_status(params)
+    for _, f in ipairs((params or {}).blockedFolders or {}) do
+        if f.reason == "ambiguousBuildSystem" and f.dismissed then
+            if not warned_blocked[f.folderUri] then
+                warned_blocked[f.folderUri] = true
+                vim.notify(
+                    ("droid.nvim: kotlin-lsp paused the import of %s, which has both %s. Run :DroidLspRefresh to choose a build tool"):format(
+                        vim.uri_to_fname(f.folderUri),
+                        table.concat(f.candidates or {}, " and ")
+                    ),
+                    vim.log.levels.WARN
+                )
+            end
+        elseif f.folderUri then
+            warned_blocked[f.folderUri] = nil
+        end
+    end
+end
+
+--- Handle `intellij/workspaceImportState`, sent when an import cycle ends.
+--- It closes a progress that `importLog` left open, such as for a cancelled
+--- import or one paused for a build-tool choice.
+---@param params table { phase: string, message?: string, folders?: { status: string }[] }
+function M.on_import_state(params)
+    params = params or {}
+    if type(params.message) == "string" and params.message ~= "" then
+        append("[import] " .. params.message)
+    end
+    if not progress_open then
+        return
+    end
+    local blocked = false
+    for _, f in ipairs(params.folders or {}) do
+        blocked = blocked or f.status == "BLOCKED"
+    end
+    local text = params.phase == "CANCELLED" and "Project import cancelled"
+        or params.phase == "FAILED" and "Project import failed, see :DroidLspLog"
+        or blocked and "Project import paused until a build tool is chosen"
+        or "Project import complete"
+    report("end", text)
+    progress_open = false
+end
+
+---------------------------------------------------------------------------
 -- Workspace reload
 ---------------------------------------------------------------------------
 

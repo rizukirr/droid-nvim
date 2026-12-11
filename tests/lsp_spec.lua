@@ -948,3 +948,63 @@ check("thread dump opens the answer in a buffer and warns without the capability
     package.loaded.dap = nil
     vim.notify = saved_notify
 end)
+
+local sync_extras = require "droid.lsp.kotlin.sync"
+
+check("import status warns once per dismissed build-tool prompt", function()
+    local warnings = 0
+    local saved_notify = vim.notify
+    vim.notify = function()
+        warnings = warnings + 1
+    end
+    local function status(dismissed)
+        sync_extras.on_import_status {
+            blockedFolders = {
+                {
+                    folderUri = "file:///p/both/",
+                    reason = "ambiguousBuildSystem",
+                    candidates = { "gradle", "maven" },
+                    dismissed = dismissed,
+                },
+            },
+        }
+    end
+    status(false)
+    status(true)
+    status(true)
+    assert(warnings == 1, tostring(warnings))
+    status(false)
+    status(true)
+    assert(warnings == 2, tostring(warnings))
+    vim.notify = saved_notify
+end)
+
+check("import state ends an open import progress by phase", function()
+    local client = require "droid.lsp.client"
+    local saved_kotlin, saved_progress = client.kotlin, vim.lsp.handlers["$/progress"]
+    local last
+    client.kotlin = function()
+        return { id = 1 }
+    end
+    vim.lsp.handlers["$/progress"] = function(_, params)
+        last = params.value
+    end
+    local cases = {
+        { { phase = "CANCELLED" }, "Project import cancelled" },
+        { { phase = "FAILED", message = "boom" }, "Project import failed, see :DroidLspLog" },
+        {
+            { phase = "FINISHED", folders = { { status = "BLOCKED" } } },
+            "Project import paused until a build tool is chosen",
+        },
+        { { phase = "FINISHED" }, "Project import complete" },
+    }
+    for _, case in ipairs(cases) do
+        sync_extras.on_import_log({}, { message = "Importing" })
+        sync_extras.on_import_state(case[1])
+        assert(last.kind == "end" and last.message == case[2], vim.inspect(last))
+    end
+    last = nil
+    sync_extras.on_import_state { phase = "FINISHED" }
+    assert(last == nil, vim.inspect(last))
+    client.kotlin, vim.lsp.handlers["$/progress"] = saved_kotlin, saved_progress
+end)
