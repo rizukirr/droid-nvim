@@ -550,33 +550,29 @@ vim.keymap.set("n", "<leader>au", ":DroidUsages<CR>")
 
 ## Known Limitations
 
-### Kotlin LSP Cross-File Navigation
+### Kotlin LSP and Android projects
 
-JetBrains' Kotlin LSP is experimental and currently has limited support for Android Gradle projects. While hover, completion, and diagnostics work within the current file, go-to-definition and find-references across files may not work reliably for Android projects.
-
-The LSP successfully detects the Gradle project structure but does not build a complete workspace-wide symbol index for Android modules. This is a known limitation of the upstream Kotlin LSP implementation, not droid.nvim.
+JetBrains' Kotlin LSP is experimental, and it marks its Android Gradle Plugin support as experimental. With kotlin-lsp 271.3588.0, a small Android app imports and navigates across files.
 
 **What works:**
-- Hover and type information for symbols in the current file
-- Code completion within the current file
+- Hover and type information
+- Code completion
 - Diagnostics and error checking
 - Inlay hints
+- Go-to-definition across files
+- Find-references across the workspace
+- Workspace symbol search (`:DroidWorkspaceSymbols`)
 - Document symbols (`:DroidSymbols`)
 - Organize imports (`:DroidImports`)
 
 **What may not work:**
 - Jetpack Compose or KMP is not supported yet. kotlin-lsp before 271.3588.0 reports every `@Composable` function as badly named, so droid hides `FunctionName` on annotated declarations by default (`suppress_when_annotated`)
-- Go-to-definition across files (e.g., jumping from MainActivity to MainViewModel in another file)
-- Find-references across the workspace
-- Workspace symbol search (`:DroidWorkspaceSymbols`)
 
 **Workarounds:**
 - Use `:DroidBuild` to catch compilation errors
-- Use Telescope or grep for finding symbol definitions: `:Telescope live_grep` or `:Telescope grep_string`
-- Use `:DroidReferences` for same-file references (opens quickfix list)
 - With Android Studio running and the project open, use `:DroidDeclaration` and `:DroidUsages`. They ask Studio's index, which reaches across files and modules
 
-**Note:** This limitation is specific to Kotlin LSP with Android Gradle projects. Pure JVM Kotlin projects may have better support. The JetBrains Kotlin LSP README states: "currently, only JVM-only Kotlin Gradle projects are supported out-of-the box."
+**Note:** The JetBrains Kotlin LSP README lists "Android Gradle Plugin (experimental)" among its supported build systems.
 
 ## License
 
