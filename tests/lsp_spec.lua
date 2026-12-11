@@ -1037,6 +1037,8 @@ check("edit options flattens the form, applies edits and cancels with an empty o
     end, fields)
     assert(vim.deep_equal(kinds, { "checkbox", "number", "radio", "checkbox", "table" }), vim.inspect(kinds))
     assert(fields[1].label == "Strict mode" and fields[3].label == "Style A / Style B", vim.inspect(fields))
+    local prefixed = edit_options._fields { { kind = "string", bindId = "namePattern", prefix = "Pattern:" } }
+    assert(prefixed[1].label == "Pattern", vim.inspect(prefixed))
 
     -- Scripted answers: each select picks by a predicate, each input returns a string.
     local script = {}
@@ -1090,4 +1092,29 @@ check("edit options flattens the form, applies edits and cancels with an empty o
     assert(next(cancelled) == nil and vim.json.encode(cancelled) == "{}", vim.inspect(cancelled))
 
     vim.ui.select, vim.ui.input = saved_select, saved_input
+end)
+
+check("inspection profile edits are written, unless the user had unsaved changes", function()
+    local ext_profiles = require "droid.lsp.kotlin.extensions"
+    local dir = vim.fn.tempname() .. "/.idea/inspectionProfiles"
+    vim.fn.mkdir(dir, "p")
+    local profile = dir .. "/Project_Default.xml"
+    local paths = ext_profiles._profile_paths {
+        changes = { [vim.uri_from_fname "/p/src/A.kt"] = {} },
+        documentChanges = {
+            { kind = "create", uri = vim.uri_from_fname(profile) },
+            { textDocument = { uri = vim.uri_from_fname(profile) }, edits = {} },
+        },
+    }
+    assert(#paths == 1 and paths[1] == profile, vim.inspect(paths))
+
+    vim.fn.writefile({}, profile)
+    local b = vim.fn.bufadd(profile)
+    vim.fn.bufload(b)
+    vim.api.nvim_buf_set_lines(b, 0, -1, false, { "<component/>" })
+    ext_profiles._save_profiles(paths, { [profile] = true })
+    assert(vim.bo[b].modified and vim.fn.readfile(profile)[1] == nil)
+    ext_profiles._save_profiles(paths, {})
+    assert(not vim.bo[b].modified and vim.fn.readfile(profile)[1] == "<component/>")
+    vim.api.nvim_buf_delete(b, { force = true })
 end)
