@@ -781,7 +781,10 @@ local super = require "droid.lsp.kotlin.super_declarations"
 
 check("Go to Super notifies for none, jumps for one and picks for several", function()
     local loc = function(uri, line)
-        return { uri = uri, range = { start = { line = line, character = 0 }, ["end"] = { line = line, character = 3 } } }
+        return {
+            uri = uri,
+            range = { start = { line = line, character = 0 }, ["end"] = { line = line, character = 3 } },
+        }
     end
     local notified, shown, picked
     local saved_notify, saved_show, saved_select = vim.notify, vim.lsp.util.show_document, vim.ui.select
@@ -804,7 +807,10 @@ check("Go to Super notifies for none, jumps for one and picks for several", func
     assert(shown == a, vim.inspect(shown))
 
     local b = loc("file:///p/Iface.kt", 2)
-    super._show({ { targets = { { location = a, implements = false }, { location = b, implements = true } } } }, "utf-16")
+    super._show(
+        { { targets = { { location = a, implements = false }, { location = b, implements = true } } } },
+        "utf-16"
+    )
     assert(picked and #picked == 2 and picked[2] == b, vim.inspect(picked))
 
     vim.notify, vim.lsp.util.show_document, vim.ui.select = saved_notify, saved_show, saved_select
