@@ -840,3 +840,69 @@ check("run-main lens arguments become a launch configuration", function()
     assert(j.type == "intellij_jvm" and j.name == "Main" and j.noDebug == false, vim.inspect(j))
     assert(j.file == nil and j.tool == nil, vim.inspect(j))
 end)
+
+check("clear cache remembers the index, guards the delete and clears on yes", function()
+    local kl = require "droid.lsp.kotlin"
+    local tmp = vim.fn.tempname()
+    local ws = tmp .. "/ws"
+    local index = tmp .. "/index/kotlin-server"
+    vim.fn.mkdir(index, "p")
+
+    kl._remember_index_dir({ server_capabilities = { experimental = {} } }, ws)
+    assert(kl._known_index_dir(ws) == nil)
+    kl._remember_index_dir({ server_capabilities = { experimental = { indexDir = index } } }, ws)
+    assert(kl._known_index_dir(ws) == index, tostring(kl._known_index_dir(ws)))
+
+    assert(kl._deletable(index))
+    for _, bad in ipairs { "/", vim.env.HOME, "relative/dir", tmp .. "/missing" } do
+        assert(not kl._deletable(bad), tostring(bad))
+    end
+    assert(not kl._deletable(nil))
+
+    -- clear_cache keys the workspace on the cwd, inside droid's cache dir.
+    local saved_cache, saved_start, saved_confirm = kl.workspace_cache_dir, kl.start, vim.fn.confirm
+    local started = 0
+    kl.workspace_cache_dir = function()
+        return tmp .. "/cache"
+    end
+    kl.start = function()
+        started = started + 1
+    end
+    local own_ws = tmp .. "/cache/" .. vim.fn.sha256(vim.fn.getcwd()):sub(1, 16)
+    kl._remember_index_dir({ server_capabilities = { experimental = { indexDir = index } } }, own_ws)
+
+    vim.fn.confirm = function()
+        return 2
+    end
+    kl.clear_cache()
+    assert(vim.fn.isdirectory(index) == 1 and started == 0)
+
+    vim.fn.confirm = function()
+        return 1
+    end
+    kl.clear_cache()
+    assert(vim.fn.isdirectory(index) == 0 and started == 1)
+
+    kl.workspace_cache_dir, kl.start, vim.fn.confirm = saved_cache, saved_start, saved_confirm
+    vim.fn.delete(tmp, "rf")
+end)
+
+check("clean workspace deletes the remembered indexes and the cache", function()
+    local kl = require "droid.lsp.kotlin"
+    local tmp = vim.fn.tempname()
+    local cache = tmp .. "/cache"
+    local index = tmp .. "/index/kotlin-server"
+    vim.fn.mkdir(index, "p")
+    kl._remember_index_dir({ server_capabilities = { experimental = { indexDir = index } } }, cache .. "/abc")
+
+    local saved_cache = kl.workspace_cache_dir
+    kl.workspace_cache_dir = function()
+        return cache
+    end
+    require("droid.lsp").clean_workspace()
+    kl.workspace_cache_dir = saved_cache
+
+    assert(vim.fn.isdirectory(index) == 0, "index kept")
+    assert(vim.fn.isdirectory(cache) == 0, "cache kept")
+    vim.fn.delete(tmp, "rf")
+end)

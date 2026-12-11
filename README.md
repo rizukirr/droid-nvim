@@ -509,7 +509,8 @@ These commands work in `.kt` and `.groovy` buffers with their respective LSP att
 | `:DroidLspLog` | Open the Kotlin LSP project-sync log |
 | `:DroidKdoc` | Generate a KDoc stub for the Kotlin function under the cursor |
 | `:DroidExportWorkspace` | Write the Kotlin LSP's imported project model to `workspace.json` and open it |
-| `:DroidCleanWorkspace` | Stop all LSPs, shared Kotlin servers included, and clean cached workspaces |
+| `:DroidCleanWorkspace` | Stop all LSPs, shared Kotlin servers included, and clean cached workspaces and their kotlin-lsp indexes |
+| `:DroidLspClearCache` | Delete this project's kotlin-lsp index and restart the server, for a full reindex |
 | `:DroidLspStop` | Stop this Neovim's LSP clients (a shared Kotlin server exits once no Neovim uses it) |
 | `:DroidLspRestart` | Restart all LSP servers, shared Kotlin servers included |
 
