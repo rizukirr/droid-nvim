@@ -886,3 +886,23 @@ check("clear cache remembers the index, guards the delete and clears on yes", fu
     kl.workspace_cache_dir, kl.start, vim.fn.confirm = saved_cache, saved_start, saved_confirm
     vim.fn.delete(tmp, "rf")
 end)
+
+check("clean workspace deletes the remembered indexes and the cache", function()
+    local kl = require "droid.lsp.kotlin"
+    local tmp = vim.fn.tempname()
+    local cache = tmp .. "/cache"
+    local index = tmp .. "/index/kotlin-server"
+    vim.fn.mkdir(index, "p")
+    kl._remember_index_dir({ server_capabilities = { experimental = { indexDir = index } } }, cache .. "/abc")
+
+    local saved_cache = kl.workspace_cache_dir
+    kl.workspace_cache_dir = function()
+        return cache
+    end
+    require("droid.lsp").clean_workspace()
+    kl.workspace_cache_dir = saved_cache
+
+    assert(vim.fn.isdirectory(index) == 0, "index kept")
+    assert(vim.fn.isdirectory(cache) == 0, "cache kept")
+    vim.fn.delete(tmp, "rf")
+end)

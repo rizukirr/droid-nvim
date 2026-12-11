@@ -43,7 +43,16 @@ function M.clean_workspace()
     -- Wait for the servers to exit, shared ones included: a running
     -- kotlin-lsp still holds its workspace database.
     M.stop(function()
-        local kotlin_dir = get_kotlin().workspace_cache_dir()
+        local kotlin = get_kotlin()
+        local kotlin_dir = kotlin.workspace_cache_dir()
+        -- The indexes live outside droid's cache, where each server reported
+        -- them, so read their paths before the cache goes.
+        for _, ws in ipairs(vim.fn.glob(kotlin_dir .. "/*", false, true)) do
+            local index = kotlin._known_index_dir(ws)
+            if kotlin._deletable(index) then
+                vim.fn.delete(index, "rf")
+            end
+        end
         if vim.fn.isdirectory(kotlin_dir) == 1 then
             vim.fn.delete(kotlin_dir, "rf")
         end
