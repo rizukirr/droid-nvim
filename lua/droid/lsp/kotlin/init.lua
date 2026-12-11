@@ -468,7 +468,10 @@ function M.start(cfg)
             if is_routed(c) then
                 routed_ids[c.id] = true
             end
-            M._remember_index_dir(c, ws)
+            -- A client without a root has a server and index of its own.
+            if c.root_dir then
+                M._remember_index_dir(c, ws)
+            end
         end,
         handlers = vim.tbl_extend("error", extensions.handlers, {
             ["workspace/configuration"] = function(_, params, _)
@@ -623,9 +626,12 @@ end
 --- so the project is indexed from scratch.
 function M.clear_cache()
     local ws = workspace_for(vim.fn.getcwd())
-    local c = lsp_client.kotlin()
-    if c then
-        M._remember_index_dir(c, ws)
+    -- A client without a root has a server and index of its own, so skip it.
+    for _, c in ipairs(lsp_client.all { name = lsp_client.LSP_NAMES.kotlin }) do
+        if c.root_dir then
+            M._remember_index_dir(c, ws)
+            break
+        end
     end
     local dir = M._known_index_dir(ws)
     if not M._deletable(dir) then
