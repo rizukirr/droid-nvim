@@ -1032,6 +1032,48 @@ check("import progress skips stack frames", function()
     client.kotlin, vim.lsp.handlers["$/progress"] = saved_kotlin, saved_progress
 end)
 
+check("stopping kotlin-lsp ends droid's debug sessions first", function()
+    local droid_dap_end = require "droid.lsp.dap"
+    local sent = {}
+    local function session(type, closed)
+        return {
+            config = { type = type },
+            closed = closed,
+            request = function(_, command, args, cb)
+                sent[#sent + 1] = type .. ":" .. command .. ":" .. tostring(args.terminateDebuggee)
+                vim.schedule(function()
+                    cb(nil, {})
+                end)
+            end,
+        }
+    end
+    package.loaded.dap = {
+        sessions = function()
+            return { session "intellij_gradle", session "python", session("intellij_jvm", true) }
+        end,
+    }
+    local t0 = vim.uv.hrtime()
+    droid_dap_end.end_sessions(3000)
+    assert(#sent == 1 and sent[1] == "intellij_gradle:disconnect:true", vim.inspect(sent))
+    assert((vim.uv.hrtime() - t0) / 1e6 < 1000, "kept waiting after the answer")
+    package.loaded.dap = nil
+    droid_dap_end.end_sessions(3000)
+
+    local saved_end, called = droid_dap_end.end_sessions, false
+    droid_dap_end.end_sessions = function()
+        called = true
+    end
+    local done = false
+    require("droid.lsp.kotlin").stop(function()
+        done = true
+    end)
+    vim.wait(2000, function()
+        return done
+    end)
+    droid_dap_end.end_sessions = saved_end
+    assert(called and done, vim.inspect { called = called, done = done })
+end)
+
 local edit_options = require "droid.lsp.kotlin.edit_options"
 
 check("edit options flattens the form, applies edits and cancels with an empty object", function()
