@@ -776,3 +776,67 @@ check("Go to Test drops a whole-file target its declaration already covers", fun
     assert(related._no_results_message { isTest = false, sourceName = "Calculator" } == "No tests found for Calculator")
     assert(related._no_results_message { isTest = true, sourceName = vim.NIL } == "No test subjects found")
 end)
+
+local super = require "droid.lsp.kotlin.super_declarations"
+
+check("Go to Super notifies for none, jumps for one and picks for several", function()
+    local loc = function(uri, line)
+        return {
+            uri = uri,
+            range = { start = { line = line, character = 0 }, ["end"] = { line = line, character = 3 } },
+        }
+    end
+    local notified, shown, picked
+    local saved_notify, saved_show, saved_select = vim.notify, vim.lsp.util.show_document, vim.ui.select
+    vim.notify = function(msg)
+        notified = msg
+    end
+    vim.lsp.util.show_document = function(l)
+        shown = l
+    end
+    vim.ui.select = function(items)
+        picked = items
+    end
+
+    super._show({ { targets = {} } }, "utf-16")
+    assert(notified == super.NO_RESULTS, tostring(notified))
+    super._show(vim.NIL, "utf-16")
+
+    local a = loc("file:///p/Base.kt", 4)
+    super._show({ { targets = { { location = a, implements = false } } } }, "utf-16")
+    assert(shown == a, vim.inspect(shown))
+
+    local b = loc("file:///p/Iface.kt", 2)
+    super._show(
+        { { targets = { { location = a, implements = false }, { location = b, implements = true } } } },
+        "utf-16"
+    )
+    assert(picked and #picked == 2 and picked[2] == b, vim.inspect(picked))
+
+    vim.notify, vim.lsp.util.show_document, vim.ui.select = saved_notify, saved_show, saved_select
+end)
+
+check("init options carry runMainCodeLens and the completion case sensitivity", function()
+    local opts = kotlin_lsp._init_options {}
+    assert(opts.runMainCodeLens == true, vim.inspect(opts))
+    assert(opts.completion == nil, vim.inspect(opts))
+    local set = kotlin_lsp._init_options { completion_case_sensitivity = "none" }
+    assert(set.completion and set.completion.caseSensitivity == "none", vim.inspect(set))
+end)
+
+check("run-main lens arguments become a launch configuration", function()
+    local droid_dap_lens = require "droid.lsp.dap"
+    local g = droid_dap_lens._run_main_config {
+        mainClass = "com.example.AppKt",
+        uri = "file:///p/app/src/main/kotlin/App.kt",
+        noDebug = true,
+        tool = "gradle",
+    }
+    assert(g.type == "intellij_gradle" and g.request == "launch", vim.inspect(g))
+    assert(g.name == "AppKt" and g.mainClass == "com.example.AppKt", vim.inspect(g))
+    assert(g.file == "/p/app/src/main/kotlin/App.kt" and g.tool == "gradle" and g.noDebug == true, vim.inspect(g))
+
+    local j = droid_dap_lens._run_main_config { mainClass = "Main", noDebug = false, tool = vim.NIL }
+    assert(j.type == "intellij_jvm" and j.name == "Main" and j.noDebug == false, vim.inspect(j))
+    assert(j.file == nil and j.tool == nil, vim.inspect(j))
+end)

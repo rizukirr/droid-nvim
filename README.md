@@ -118,6 +118,8 @@ require("droid").setup({
             suppress_diagnostics = {},     -- e.g. { "PackageDirectoryMismatch" }
             -- Hide a code only on declarations carrying one of the annotations
             suppress_when_annotated = { FunctionName = { "Composable" } },
+            completion_case_sensitivity = nil, -- "none", "firstLetter" or "all"; nil keeps the server default
+            code_lens = true,              -- Run/Debug lenses above main; `grx` runs one (needs nvim-dap)
             inlay_hints = {
                 enabled = true,
                 parameters = true,
@@ -494,6 +496,7 @@ These commands work in `.kt` and `.groovy` buffers with their respective LSP att
 | `:DroidWorkspaceSymbols` | Workspace symbol search (opens location list - navigate with `:lnext`, `:lprev`) |
 | `:DroidReferences` | Find all references (opens quickfix list - navigate with `:cnext`, `:cprev`, `:cfirst`, `:clast`) |
 | `:DroidGoToTest` | Jump from a class to its tests, or from a test to the class it tests (Kotlin only) |
+| `:DroidGoToSuper` | Jump to the declaration the one at the cursor overrides or implements (Kotlin only) |
 | `:DroidCallHierarchy [incoming\|outgoing]` | Calls to the symbol under the cursor, or calls it makes (default `incoming`) |
 | `:DroidTypeHierarchy [subtypes\|supertypes]` | Implementations of the type under the cursor, or its base types (default `subtypes`) |
 | `:DroidRename` | Rename symbol |
@@ -559,7 +562,7 @@ The LSP successfully detects the Gradle project structure but does not build a c
 - Organize imports (`:DroidImports`)
 
 **What may not work:**
-- Jetpack Compose or KMP is not supported yet. kotlin-lsp reports every `@Composable` function as badly named, so droid hides `FunctionName` on annotated declarations by default (`suppress_when_annotated`)
+- Jetpack Compose or KMP is not supported yet. kotlin-lsp before 271.3588.0 reports every `@Composable` function as badly named, so droid hides `FunctionName` on annotated declarations by default (`suppress_when_annotated`)
 - Go-to-definition across files (e.g., jumping from MainActivity to MainViewModel in another file)
 - Find-references across the workspace
 - Workspace symbol search (`:DroidWorkspaceSymbols`)
