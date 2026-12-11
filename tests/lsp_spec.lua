@@ -906,3 +906,188 @@ check("clean workspace deletes the remembered indexes and the cache", function()
     assert(vim.fn.isdirectory(cache) == 0, "cache kept")
     vim.fn.delete(tmp, "rf")
 end)
+
+check("thread dump opens the answer in a buffer and warns without the capability", function()
+    local droid_dap_dump = require "droid.lsp.dap"
+    assert(select(2, droid_dap_dump._thread_dump_lines {}) ~= nil)
+    local lines = assert(droid_dap_dump._thread_dump_lines { text = "main\n  at A.kt:1" })
+    assert(#lines == 2 and lines[2] == "  at A.kt:1", vim.inspect(lines))
+
+    local warned
+    local saved_notify = vim.notify
+    vim.notify = function(msg)
+        warned = msg
+    end
+    local session = {
+        capabilities = { supportsThreadDumpRequest = true },
+        request = function(_, command, _, cb)
+            assert(command == "intellij/threadDump")
+            cb(nil, { text = "Thread main\n  at Main.kt:3" })
+        end,
+    }
+    package.loaded.dap = {
+        session = function()
+            return session
+        end,
+    }
+    droid_dap_dump.thread_dump()
+    vim.wait(100)
+    local found
+    for _, b in ipairs(vim.api.nvim_list_bufs()) do
+        if vim.api.nvim_buf_get_name(b):find("droid://thread-dump/", 1, true) then
+            found = vim.api.nvim_buf_get_lines(b, 0, -1, false)
+        end
+    end
+    assert(found and found[1] == "Thread main", vim.inspect(found))
+
+    session.capabilities = {}
+    warned = nil
+    droid_dap_dump.thread_dump()
+    assert(warned and warned:find("cannot dump", 1, true), tostring(warned))
+
+    package.loaded.dap = nil
+    vim.notify = saved_notify
+end)
+
+local sync_extras = require "droid.lsp.kotlin.sync"
+
+check("import status warns once per dismissed build-tool prompt", function()
+    local warnings = 0
+    local saved_notify = vim.notify
+    vim.notify = function()
+        warnings = warnings + 1
+    end
+    local function status(dismissed)
+        sync_extras.on_import_status {
+            blockedFolders = {
+                {
+                    folderUri = "file:///p/both/",
+                    reason = "ambiguousBuildSystem",
+                    candidates = { "gradle", "maven" },
+                    dismissed = dismissed,
+                },
+            },
+        }
+    end
+    status(false)
+    status(true)
+    status(true)
+    assert(warnings == 1, tostring(warnings))
+    status(false)
+    status(true)
+    assert(warnings == 2, tostring(warnings))
+    vim.notify = saved_notify
+end)
+
+check("import state ends an open import progress by phase", function()
+    local client = require "droid.lsp.client"
+    local saved_kotlin, saved_progress = client.kotlin, vim.lsp.handlers["$/progress"]
+    local last
+    client.kotlin = function()
+        return { id = 1 }
+    end
+    vim.lsp.handlers["$/progress"] = function(_, params)
+        last = params.value
+    end
+    local cases = {
+        { { phase = "CANCELLED" }, "Project import cancelled" },
+        { { phase = "FAILED", message = "boom" }, "Project import failed, see :DroidLspLog" },
+        {
+            { phase = "FINISHED", folders = { { status = "BLOCKED" } } },
+            "Project import paused until a build tool is chosen",
+        },
+        { { phase = "FINISHED" }, "Project import complete" },
+    }
+    for _, case in ipairs(cases) do
+        sync_extras.on_import_log({}, { message = "Importing" })
+        sync_extras.on_import_state(case[1])
+        assert(last.kind == "end" and last.message == case[2], vim.inspect(last))
+    end
+    last = nil
+    sync_extras.on_import_state { phase = "FINISHED" }
+    assert(last == nil, vim.inspect(last))
+    client.kotlin, vim.lsp.handlers["$/progress"] = saved_kotlin, saved_progress
+end)
+
+local edit_options = require "droid.lsp.kotlin.edit_options"
+
+check("edit options flattens the form, applies edits and cancels with an empty object", function()
+    local components = {
+        {
+            kind = "group",
+            label = "Group",
+            children = {
+                { kind = "checkbox", bindId = "strict", label = "<b>Strict</b> mode" },
+                { kind = "number", bindId = "max", prefix = "Max length", suffix = "", min = 1, max = 200 },
+            },
+        },
+        { kind = "radioButton", bindId = "style", key = "a", label = "Style A" },
+        { kind = "radioButton", bindId = "style", key = "b", label = "Style B" },
+        { kind = "separator" },
+        { kind = "checkboxPanel", checkboxes = { { bindId = "inner", label = "Inner" } } },
+        {
+            kind = "table",
+            label = "Pairs",
+            columns = { { bindId = "left", name = "Left" }, { bindId = "right", name = "Right" } },
+        },
+    }
+    local fields = edit_options._fields(components)
+    local kinds = vim.tbl_map(function(f)
+        return f.kind
+    end, fields)
+    assert(vim.deep_equal(kinds, { "checkbox", "number", "radio", "checkbox", "table" }), vim.inspect(kinds))
+    assert(fields[1].label == "Strict mode" and fields[3].label == "Style A / Style B", vim.inspect(fields))
+
+    -- Scripted answers: each select picks by a predicate, each input returns a string.
+    local script = {}
+    local saved_select, saved_input = vim.ui.select, vim.ui.input
+    vim.ui.select = function(items, opts, cb)
+        local step = table.remove(script, 1)
+        for _, it in ipairs(items) do
+            if step(it, opts.format_item(it)) then
+                return cb(it)
+            end
+        end
+        cb(nil)
+    end
+    vim.ui.input = function(_, cb)
+        cb(table.remove(script, 1))
+    end
+    local function pick(text)
+        return function(_, shown)
+            return shown:find(text, 1, true) == 1
+        end
+    end
+
+    local params = {
+        title = "Options",
+        components = components,
+        values = { strict = false, max = 80, style = "a", inner = true, left = { "x" }, right = { vim.NIL } },
+        okLabel = "OK",
+        cancelLabel = "Cancel",
+    }
+    script = {
+        pick "Strict mode",
+        pick "Max length",
+        "120",
+        pick "Pairs",
+        pick "Add row",
+        "k | v",
+        pick "Done",
+        pick "OK",
+    }
+    local result = coroutine.wrap(function()
+        return edit_options.handler(nil, params)
+    end)()
+    local v = result.values
+    assert(v.strict == true and v.max == 120 and v.style == "a", vim.inspect(v))
+    assert(vim.deep_equal(v.left, { "x", "k" }) and vim.deep_equal(v.right, { "", "v" }), vim.inspect(v))
+
+    script = { pick "Cancel" }
+    local cancelled = coroutine.wrap(function()
+        return edit_options.handler(nil, params)
+    end)()
+    assert(next(cancelled) == nil and vim.json.encode(cancelled) == "{}", vim.inspect(cancelled))
+
+    vim.ui.select, vim.ui.input = saved_select, saved_input
+end)
