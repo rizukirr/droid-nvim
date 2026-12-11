@@ -244,7 +244,7 @@ end)
 - Modify: `README.md` options block
 - Modify: `tests/lsp_spec.lua` (append at end of file)
 
-- [ ] Step 1: In `lua/droid/lsp/dap.lua`, replace
+- [x] Step 1: In `lua/droid/lsp/dap.lua`, replace
 
 ```lua
 --- Dependency-free DAP helper for droid.nvim.
@@ -261,7 +261,7 @@ with
 --- nvim-dap config:
 ```
 
-- [ ] Step 2: In `lua/droid/lsp/dap.lua`, before the final `return M`, add:
+- [x] Step 2: In `lua/droid/lsp/dap.lua`, before the final `return M`, add:
 
 ```lua
 --- The launch configuration of a Run or Debug lens, as the reference client
@@ -306,7 +306,7 @@ function M.run_main(command)
 end
 ```
 
-- [ ] Step 3: In `lua/droid/lsp/kotlin/init.lua`, inside `vim.lsp.config("kotlin_ls", { ... })`, after the line `        init_options = init_opts,` add:
+- [x] Step 3: In `lua/droid/lsp/kotlin/init.lua`, inside `vim.lsp.config("kotlin_ls", { ... })`, after the line `        init_options = init_opts,` add:
 
 ```lua
         -- The command of the Run and Debug lenses above `main`.
@@ -317,7 +317,7 @@ end
         },
 ```
 
-- [ ] Step 4: In `lua/droid/lsp/kotlin/init.lua`, after the `if ih and ih.enabled ~= false then ... end` block that creates the `DroidKotlinInlayHints` autocmd, add:
+- [x] Step 4: In `lua/droid/lsp/kotlin/init.lua`, after the `if ih and ih.enabled ~= false then ... end` block that creates the `DroidKotlinInlayHints` autocmd, add:
 
 ```lua
 
@@ -335,19 +335,19 @@ end
     end
 ```
 
-- [ ] Step 5: In `lua/droid/config.lua`, after the line `            completion_case_sensitivity = nil,` add:
+- [x] Step 5: In `lua/droid/config.lua`, after the line `            completion_case_sensitivity = nil,` add:
 
 ```lua
             code_lens = true, -- Show Run/Debug lenses above main functions; running one needs nvim-dap
 ```
 
-- [ ] Step 6: In `README.md`, in the options block, after the `completion_case_sensitivity` line add:
+- [x] Step 6: In `README.md`, in the options block, after the `completion_case_sensitivity` line add:
 
 ```
             code_lens = true,              -- Run/Debug lenses above main (running one needs nvim-dap)
 ```
 
-- [ ] Step 7: Append to `tests/lsp_spec.lua`:
+- [x] Step 7: Append to `tests/lsp_spec.lua`:
 
 ```lua
 
@@ -369,5 +369,5 @@ check("run-main lens arguments become a launch configuration", function()
 end)
 ```
 
-- [ ] Step 8: Run `nvim --headless -u NONE --cmd "set rtp+=." -l tests/lsp_spec.lua`
-- [ ] Step 9: Commit: `feat: Run and Debug lenses above main through nvim-dap`
+- [x] Step 8: Run `nvim --headless -u NONE --cmd "set rtp+=." -l tests/lsp_spec.lua`
+- [x] Step 9: Commit: `feat: Run and Debug lenses above main through nvim-dap`
