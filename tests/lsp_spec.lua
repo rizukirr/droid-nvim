@@ -1009,6 +1009,29 @@ check("import state ends an open import progress by phase", function()
     client.kotlin, vim.lsp.handlers["$/progress"] = saved_kotlin, saved_progress
 end)
 
+check("import progress skips stack frames", function()
+    local client = require "droid.lsp.client"
+    local saved_kotlin, saved_progress = client.kotlin, vim.lsp.handlers["$/progress"]
+    local calls = {}
+    client.kotlin = function()
+        return { id = 1 }
+    end
+    vim.lsp.handlers["$/progress"] = function(_, params)
+        calls[#calls + 1] = params.value
+    end
+    sync_extras.on_import_state { phase = "CANCELLED" }
+    calls = {}
+    sync_extras.on_import_log({}, { tool = "Gradle", message = "\tat org.gradle.A.run(A.java:1)\n\t... 12 more" })
+    assert(#calls == 0, vim.inspect(calls))
+    sync_extras.on_import_log({}, { tool = "Gradle", message = "BUILD FAILED\n\tat org.gradle.A.run(A.java:1)" })
+    assert(#calls == 1 and calls[1].kind == "begin" and calls[1].message == "[Gradle] BUILD FAILED", vim.inspect(calls))
+    sync_extras.on_import_log({}, { tool = "Gradle", message = "    at org.gradle.B.run(B.java:2)" })
+    assert(#calls == 1, vim.inspect(calls))
+    sync_extras.on_import_log({}, { tool = "Gradle", failed = true, message = "\tat org.gradle.C.run(C.java:3)" })
+    assert(#calls == 2 and calls[2].kind == "end", vim.inspect(calls))
+    client.kotlin, vim.lsp.handlers["$/progress"] = saved_kotlin, saved_progress
+end)
+
 local edit_options = require "droid.lsp.kotlin.edit_options"
 
 check("edit options flattens the form, applies edits and cancels with an empty object", function()
