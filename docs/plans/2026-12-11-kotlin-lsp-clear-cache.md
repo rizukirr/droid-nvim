@@ -21,7 +21,7 @@
 - Modify: `README.md` (table row after the `:DroidCleanWorkspace` row)
 - Modify: `tests/lsp_spec.lua` (append at end of file)
 
-- [ ] Step 1: In `lua/droid/lsp/kotlin/init.lua`, replace
+- [x] Step 1: In `lua/droid/lsp/kotlin/init.lua`, replace
 
 ```lua
         on_init = function(c)
@@ -42,7 +42,7 @@ with
         end,
 ```
 
-- [ ] Step 2: In `lua/droid/lsp/kotlin/init.lua`, after the whole `function M.restart() ... end` block, add:
+- [x] Step 2: In `lua/droid/lsp/kotlin/init.lua`, after the whole `function M.restart() ... end` block, add:
 
 ```lua
 
@@ -126,7 +126,7 @@ function M.clear_cache()
 end
 ```
 
-- [ ] Step 3: In `lua/droid/lsp/init.lua`, replace
+- [x] Step 3: In `lua/droid/lsp/init.lua`, replace
 
 ```lua
     vim.api.nvim_create_user_command("DroidLspRestart", M.restart, {})
@@ -141,13 +141,13 @@ with
     end, {})
 ```
 
-- [ ] Step 4: In `README.md`, after the table row starting `| \`:DroidCleanWorkspace\` |`, add:
+- [x] Step 4: In `README.md`, after the table row starting `| \`:DroidCleanWorkspace\` |`, add:
 
 ```
 | `:DroidLspClearCache` | Delete this project's kotlin-lsp index and restart the server, for a full reindex |
 ```
 
-- [ ] Step 5: Append to `tests/lsp_spec.lua`:
+- [x] Step 5: Append to `tests/lsp_spec.lua`:
 
 ```lua
 
@@ -198,9 +198,9 @@ check("clear cache remembers the index, guards the delete and clears on yes", fu
 end)
 ```
 
-- [ ] Step 6: Run `nvim --headless -u NONE --cmd "set rtp+=." -l tests/lsp_spec.lua`
-- [ ] Step 7: Run `stylua --check lua tests`. If it exits non-zero, run `stylua lua tests` and run both commands again.
-- [ ] Step 8: Commit: `feat: :DroidLspClearCache deletes the kotlin-lsp index and restarts`
+- [x] Step 6: Run `nvim --headless -u NONE --cmd "set rtp+=." -l tests/lsp_spec.lua`
+- [x] Step 7: Run `stylua --check lua tests`. If it exits non-zero, run `stylua lua tests` and run both commands again.
+- [x] Step 8: Commit: `feat: :DroidLspClearCache deletes the kotlin-lsp index and restarts`
 
 ### Task 2: :DroidCleanWorkspace deletes the remembered indexes → verify: both test commands exit 0 and the lsp_spec output has a line starting `ok  clean workspace`
 
