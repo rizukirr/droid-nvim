@@ -8,14 +8,16 @@ local M = {}
 
 local unpack = unpack or table.unpack
 
---- Text without HTML tags, trimmed.
+--- Text without HTML tags, trimmed, and without a trailing colon: the menu
+--- adds its own after a label, and the server's prefixes such as "Pattern:"
+--- carry one.
 ---@param s any
 ---@return string
 local function plain(s)
     if type(s) ~= "string" then
         return ""
     end
-    return vim.trim((s:gsub("<[^>]*>", "")))
+    return (vim.trim((s:gsub("<[^>]*>", ""))):gsub(":$", ""))
 end
 
 --- Call `start(callback)` and wait for the callback, yielding the running
