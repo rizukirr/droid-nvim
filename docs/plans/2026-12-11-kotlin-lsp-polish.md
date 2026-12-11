@@ -97,7 +97,7 @@ check("import progress skips stack frames", function()
     sync_extras.on_import_log({}, { tool = "Gradle", message = "\tat org.gradle.A.run(A.java:1)\n\t... 12 more" })
     assert(#calls == 0, vim.inspect(calls))
     sync_extras.on_import_log({}, { tool = "Gradle", message = "BUILD FAILED\n\tat org.gradle.A.run(A.java:1)" })
-    assert(#calls == 1 and calls[1].kind == "begin" and calls[1].message == "BUILD FAILED", vim.inspect(calls))
+    assert(#calls == 1 and calls[1].kind == "begin" and calls[1].message == "[Gradle] BUILD FAILED", vim.inspect(calls))
     sync_extras.on_import_log({}, { tool = "Gradle", message = "    at org.gradle.B.run(B.java:2)" })
     assert(#calls == 1, vim.inspect(calls))
     sync_extras.on_import_log({}, { tool = "Gradle", failed = true, message = "\tat org.gradle.C.run(C.java:3)" })
@@ -292,7 +292,7 @@ end)
 **Files:**
 - Modify: `README.md`
 
-- [ ] Step 1: In `README.md`, replace everything from the line `### Kotlin LSP Cross-File Navigation` through the line that starts with `**Note:** This limitation is specific to Kotlin LSP` (both included) with:
+- [x] Step 1: In `README.md`, replace everything from the line `### Kotlin LSP Cross-File Navigation` through the line that starts with `**Note:** This limitation is specific to Kotlin LSP` (both included) with:
 
 ```markdown
 ### Kotlin LSP and Android projects
@@ -320,5 +320,5 @@ JetBrains' Kotlin LSP is experimental, and it marks its Android Gradle Plugin su
 **Note:** The JetBrains Kotlin LSP README lists "Android Gradle Plugin (experimental)" among its supported build systems.
 ```
 
-- [ ] Step 2: Run `sed -n '/What may not work/,/Workarounds/p' README.md | grep -ciE 'definition|references|workspace symbol'` and `grep -c 'Android Gradle Plugin (experimental)' README.md`.
-- [ ] Step 3: Commit `README.md` with the message `docs: Android projects navigate across files with kotlin-lsp 271.3588.0`.
+- [x] Step 2: Run `sed -n '/What may not work/,/Workarounds/p' README.md | grep -ciE 'definition|references|workspace symbol'` and `grep -c 'Android Gradle Plugin (experimental)' README.md`.
+- [x] Step 3: Commit `README.md` with the message `docs: Android projects navigate across files with kotlin-lsp 271.3588.0`.
