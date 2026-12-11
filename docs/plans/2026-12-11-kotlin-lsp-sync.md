@@ -165,7 +165,7 @@ end)
 - Modify: `README.md:110-135` (options block) and `README.md:562` (Compose limitation line)
 - Modify: `tests/lsp_spec.lua` (append at end of file)
 
-- [ ] Step 1: In `lua/droid/lsp/kotlin/init.lua`, in `M._init_options`, replace
+- [x] Step 1: In `lua/droid/lsp/kotlin/init.lua`, in `M._init_options`, replace
 
 ```lua
     opts.defaultSdk = kotlin_cfg.jdk_for_symbol_resolution
@@ -182,7 +182,7 @@ with
     end
 ```
 
-- [ ] Step 2: In `lua/droid/config.lua`, replace
+- [x] Step 2: In `lua/droid/config.lua`, replace
 
 ```lua
             -- Codes to hide only on declarations carrying one of the annotations.
@@ -203,13 +203,13 @@ with
             completion_case_sensitivity = nil,
 ```
 
-- [ ] Step 3: In `README.md`, in the options block, after the line `            suppress_when_annotated = { FunctionName = { "Composable" } },` add:
+- [x] Step 3: In `README.md`, in the options block, after the line `            suppress_when_annotated = { FunctionName = { "Composable" } },` add:
 
 ```
             completion_case_sensitivity = nil, -- "none", "firstLetter" or "all"; nil keeps the server default
 ```
 
-- [ ] Step 4: In `README.md`, replace the line starting `- Jetpack Compose or KMP is not supported yet.` with:
+- [x] Step 4: In `README.md`, replace the line starting `- Jetpack Compose or KMP is not supported yet.` with:
 
 ```
 - Jetpack Compose or KMP is not supported yet. kotlin-lsp before 271.3588.0 reports every `@Composable` function as badly named, so droid hides `FunctionName` on annotated declarations by default (`suppress_when_annotated`)
@@ -217,7 +217,7 @@ with
 
   Keep any text that follows `(`suppress_when_annotated`)` on that line unchanged.
 
-- [ ] Step 5: Append to `tests/lsp_spec.lua`:
+- [x] Step 5: Append to `tests/lsp_spec.lua`:
 
 ```lua
 
@@ -230,8 +230,8 @@ check("init options carry runMainCodeLens and the completion case sensitivity", 
 end)
 ```
 
-- [ ] Step 6: Run `nvim --headless -u NONE --cmd "set rtp+=." -l tests/lsp_spec.lua`
-- [ ] Step 7: Commit: `feat: run-main lens option and completion case sensitivity for kotlin-lsp`
+- [x] Step 6: Run `nvim --headless -u NONE --cmd "set rtp+=." -l tests/lsp_spec.lua`
+- [x] Step 7: Commit: `feat: run-main lens option and completion case sensitivity for kotlin-lsp`
 
 ### Task 3: Run and Debug lenses → verify: the test command exits 0 and its output contains a line starting `ok  run-main lens`
 
