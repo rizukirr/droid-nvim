@@ -468,6 +468,7 @@ function M.start(cfg)
             if is_routed(c) then
                 routed_ids[c.id] = true
             end
+            M._remember_index_dir(c, ws)
         end,
         handlers = vim.tbl_extend("error", extensions.handlers, {
             ["workspace/configuration"] = function(_, params, _)
@@ -565,6 +566,85 @@ function M.restart()
     M.stop(function()
         initialised = false
         M.start(config.get())
+    end, { server = true })
+end
+
+---------------------------------------------------------------------------
+-- Index cache
+---------------------------------------------------------------------------
+
+--- The file in a workspace directory that keeps the index directory its
+--- server last reported, so the index can be cleared when the server cannot
+--- start (often because of that very index).
+local INDEX_DIR_FILE = "index-dir"
+
+--- Remember the index directory the server of `c` reported in `initialize`
+--- (`capabilities.experimental.indexDir`). It lives outside droid's cache.
+---@param c vim.lsp.Client
+---@param ws string workspace directory of the project
+function M._remember_index_dir(c, ws)
+    local exp = c.server_capabilities and c.server_capabilities.experimental
+    local dir = type(exp) == "table" and exp.indexDir or nil
+    if type(dir) ~= "string" or dir == "" then
+        return
+    end
+    vim.fn.mkdir(ws, "p")
+    vim.fn.writefile({ dir }, ws .. "/" .. INDEX_DIR_FILE)
+end
+
+--- The index directory last remembered in a workspace directory.
+---@param ws string
+---@return string|nil
+function M._known_index_dir(ws)
+    local f = ws .. "/" .. INDEX_DIR_FILE
+    if vim.fn.filereadable(f) == 0 then
+        return nil
+    end
+    local dir = vim.fn.readfile(f)[1]
+    return (dir and dir ~= "") and dir or nil
+end
+
+--- Whether `dir` may be deleted as an index: an existing directory at an
+--- absolute path that is neither the root nor the home directory.
+---@param dir string|nil
+---@return boolean
+function M._deletable(dir)
+    if type(dir) ~= "string" or vim.fn.isabsolutepath(dir) == 0 then
+        return false
+    end
+    local norm = vim.fs.normalize(dir)
+    if norm == "/" or (vim.env.HOME and norm == vim.fs.normalize(vim.env.HOME)) then
+        return false
+    end
+    return vim.fn.isdirectory(norm) == 1
+end
+
+--- Stop the server, shared one included, delete its index, and start again,
+--- so the project is indexed from scratch.
+function M.clear_cache()
+    local ws = workspace_for(vim.fn.getcwd())
+    local c = lsp_client.kotlin()
+    if c then
+        M._remember_index_dir(c, ws)
+    end
+    local dir = M._known_index_dir(ws)
+    if not M._deletable(dir) then
+        vim.notify(
+            "droid.nvim: kotlin-lsp has not reported its index folder for this project yet. Start it once, then retry",
+            vim.log.levels.WARN
+        )
+        return
+    end
+    if vim.fn.confirm("Delete the kotlin-lsp index and restart?\n" .. dir, "&Yes\n&No", 2) ~= 1 then
+        return
+    end
+    M.stop(function()
+        if vim.fn.delete(dir, "rf") ~= 0 then
+            vim.notify("droid.nvim: could not delete " .. dir, vim.log.levels.ERROR)
+        end
+        initialised = false
+        M.start(config.get())
+        vim.notify("droid.nvim: kotlin-lsp index cleared, indexing again", vim.log.levels.INFO)
     end, { server = true })
 end
 

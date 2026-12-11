@@ -93,6 +93,9 @@ function M.setup()
         end)
     end, {})
     vim.api.nvim_create_user_command("DroidLspRestart", M.restart, {})
+    vim.api.nvim_create_user_command("DroidLspClearCache", function()
+        get_kotlin().clear_cache()
+    end, {})
 
     -- Setup each LSP module
     get_kotlin().setup(cfg)
