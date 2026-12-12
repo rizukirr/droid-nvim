@@ -214,7 +214,7 @@ lsp = { kotlin = { jvm_args = { "-Xmx4g" } } }
 kotlin-lsp builds stop working after a while. The server then exits at startup with code 7 and writes "This build of kotlin-server has expired" to the LSP log (`:LspLog`). Update it with `:MasonUpdate` followed by `:MasonInstall kotlin-lsp`. When Mason's registry has not caught up with the latest [release](https://github.com/Kotlin/kotlin-lsp/releases), name the version yourself:
 
 ```vim
-:MasonInstall kotlin-lsp@kotlin-lsp/v271.2085.0
+:MasonInstall kotlin-lsp@kotlin-lsp/v271.3588.0
 ```
 
 #### Disabling LSPs
