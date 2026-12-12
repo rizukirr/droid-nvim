@@ -227,6 +227,32 @@ function M._thread_dump_lines(body)
     return vim.split(text, "\r?\n")
 end
 
+--- End droid's nvim-dap sessions and the programs they run, before the
+--- kotlin server they talk to goes away: a program Gradle started keeps
+--- running when the server stops under it. Uses nvim-dap only when it is
+--- already loaded.
+---@param timeout_ms integer how long to wait for the answers
+function M.end_sessions(timeout_ms)
+    local dap = package.loaded.dap
+    if type(dap) ~= "table" or type(dap.sessions) ~= "function" then
+        return
+    end
+    local pending = 0
+    for _, session in pairs(dap.sessions()) do
+        if TOOL_BY_TYPE[(session.config or {}).type] and not session.closed then
+            pending = pending + 1
+            session:request("disconnect", { terminateDebuggee = true }, function()
+                pending = pending - 1
+            end)
+        end
+    end
+    if pending > 0 then
+        vim.wait(timeout_ms, function()
+            return pending == 0
+        end, 20)
+    end
+end
+
 --- Dump the threads of the current nvim-dap session into a scratch buffer,
 --- as the reference client threadDump.ts does. The server answers whether
 --- the program is paused or running.
@@ -252,6 +278,17 @@ function M.thread_dump()
                 lines, why = M._thread_dump_lines(body)
             end
             if not lines then
+                if why == "canceled" then
+                    -- The reference client reads "canceled" as a stopped
+                    -- session. An open one has not started its program yet.
+                    if not session.closed then
+                        vim.notify(
+                            "droid.nvim: the program may still be starting, run :DroidThreadDump again in a moment",
+                            vim.log.levels.WARN
+                        )
+                    end
+                    return
+                end
                 vim.notify("droid.nvim: Cannot get the thread dump: " .. tostring(why), vim.log.levels.ERROR)
                 return
             end

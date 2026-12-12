@@ -540,6 +540,7 @@ end
 ---@param on_done? fun()
 ---@param opts? { server?: boolean }
 function M.stop(on_done, opts)
+    require("droid.lsp.dap").end_sessions(3000)
     local caller_done = on_done or function() end
     stopping = true
     on_done = function()

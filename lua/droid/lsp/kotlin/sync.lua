@@ -124,6 +124,15 @@ local function report(kind, message)
     end
 end
 
+--- Whether a line of Gradle output is a frame of a stack trace, with or
+--- without the "[tool] " prefix the log line carries.
+---@param s string
+---@return boolean
+local function is_frame(s)
+    s = s:gsub("^%[[^%]]*%]", "")
+    return s:match "^%s*at%s" ~= nil or s:match "^%s*%.%.%.%s*%d+%s+more" ~= nil
+end
+
 --- Handle one `intellij/importLog` notification.
 ---@param kotlin_cfg table
 ---@param params table { type:integer, message:string, failed?:boolean, succeeded?:boolean, tool?:string }
@@ -138,10 +147,11 @@ function M.on_import_log(kotlin_cfg, params)
     end
 
     -- A message can carry many lines of Gradle output. Progress shows one
-    -- label, so use the last line with something in it.
-    local label = line
+    -- label, so use the last line with something in it that is not a stack
+    -- frame. A message of stack frames only moves no progress.
+    local label
     for i = #lines, 1, -1 do
-        if vim.trim(lines[i]) ~= "" then
+        if vim.trim(lines[i]) ~= "" and not is_frame(lines[i]) then
             label = lines[i]
             break
         end
@@ -153,6 +163,8 @@ function M.on_import_log(kotlin_cfg, params)
     elseif params.succeeded then
         report("end", "Project import complete")
         progress_open = false
+    elseif not label then
+        return
     elseif progress_open then
         report("report", label)
     else

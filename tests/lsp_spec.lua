@@ -1009,6 +1009,106 @@ check("import state ends an open import progress by phase", function()
     client.kotlin, vim.lsp.handlers["$/progress"] = saved_kotlin, saved_progress
 end)
 
+check("import progress skips stack frames", function()
+    local client = require "droid.lsp.client"
+    local saved_kotlin, saved_progress = client.kotlin, vim.lsp.handlers["$/progress"]
+    local calls = {}
+    client.kotlin = function()
+        return { id = 1 }
+    end
+    vim.lsp.handlers["$/progress"] = function(_, params)
+        calls[#calls + 1] = params.value
+    end
+    sync_extras.on_import_state { phase = "CANCELLED" }
+    calls = {}
+    sync_extras.on_import_log({}, { tool = "Gradle", message = "\tat org.gradle.A.run(A.java:1)\n\t... 12 more" })
+    assert(#calls == 0, vim.inspect(calls))
+    sync_extras.on_import_log({}, { tool = "Gradle", message = "BUILD FAILED\n\tat org.gradle.A.run(A.java:1)" })
+    assert(#calls == 1 and calls[1].kind == "begin" and calls[1].message == "[Gradle] BUILD FAILED", vim.inspect(calls))
+    sync_extras.on_import_log({}, { tool = "Gradle", message = "    at org.gradle.B.run(B.java:2)" })
+    assert(#calls == 1, vim.inspect(calls))
+    sync_extras.on_import_log({}, { tool = "Gradle", failed = true, message = "\tat org.gradle.C.run(C.java:3)" })
+    assert(#calls == 2 and calls[2].kind == "end", vim.inspect(calls))
+    client.kotlin, vim.lsp.handlers["$/progress"] = saved_kotlin, saved_progress
+end)
+
+check("stopping kotlin-lsp ends droid's debug sessions first", function()
+    local droid_dap_end = require "droid.lsp.dap"
+    local sent = {}
+    local function session(type, closed)
+        return {
+            config = { type = type },
+            closed = closed,
+            request = function(_, command, args, cb)
+                sent[#sent + 1] = type .. ":" .. command .. ":" .. tostring(args.terminateDebuggee)
+                vim.schedule(function()
+                    cb(nil, {})
+                end)
+            end,
+        }
+    end
+    package.loaded.dap = {
+        sessions = function()
+            return { session "intellij_gradle", session "python", session("intellij_jvm", true) }
+        end,
+    }
+    local t0 = vim.uv.hrtime()
+    droid_dap_end.end_sessions(3000)
+    assert(#sent == 1 and sent[1] == "intellij_gradle:disconnect:true", vim.inspect(sent))
+    assert((vim.uv.hrtime() - t0) / 1e6 < 1000, "kept waiting after the answer")
+    package.loaded.dap = nil
+    droid_dap_end.end_sessions(3000)
+
+    local saved_end, called = droid_dap_end.end_sessions, false
+    droid_dap_end.end_sessions = function()
+        called = true
+    end
+    local done = false
+    require("droid.lsp.kotlin").stop(function()
+        done = true
+    end)
+    vim.wait(2000, function()
+        return done
+    end)
+    droid_dap_end.end_sessions = saved_end
+    assert(called and done, vim.inspect { called = called, done = done })
+end)
+
+check("thread dump explains a canceled answer", function()
+    local droid_dap_cancel = require "droid.lsp.dap"
+    local warned
+    local saved_notify = vim.notify
+    vim.notify = function(msg)
+        warned = msg
+    end
+    local answer
+    local session = {
+        capabilities = { supportsThreadDumpRequest = true },
+        request = function(_, _, _, cb)
+            cb({ message = answer }, nil)
+        end,
+    }
+    package.loaded.dap = {
+        session = function()
+            return session
+        end,
+    }
+    local function dump(message, closed)
+        answer, session.closed, warned = message, closed, nil
+        droid_dap_cancel.thread_dump()
+        vim.wait(100)
+        return warned
+    end
+    local open = dump("canceled", false)
+    assert(open and open:find("still be starting", 1, true), tostring(open))
+    local closed = dump("canceled", true)
+    assert(closed == nil, tostring(closed))
+    local other = dump("the VM is gone", false)
+    assert(other and other:find("Cannot get the thread dump: the VM is gone", 1, true), tostring(other))
+    package.loaded.dap = nil
+    vim.notify = saved_notify
+end)
+
 local edit_options = require "droid.lsp.kotlin.edit_options"
 
 check("edit options flattens the form, applies edits and cancels with an empty object", function()
