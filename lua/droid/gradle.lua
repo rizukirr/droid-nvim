@@ -89,11 +89,14 @@ end
 --- Run gradlew in a fresh terminal in the panel.
 ---@param g { gradlew: string|string[], cwd: string }
 ---@param args string|string[]
----@param callback? fun(success: boolean, exit_code: integer, lines: string[])
+---@param callback fun(success: boolean, exit_code: integer, lines: string[], errors: string)
+---`errors` ends a failure message with what went to the quickfix list
 local function run_gradle_task(g, args, callback)
     -- List form, so paths with spaces reach the PTY verbatim instead of going
     -- through a shell (notably the gradlew.bat path on Windows cmd.exe).
-    buffer.run_task(argv(g, args), { cwd = g.cwd, env = M.sdk_env() }, callback)
+    buffer.run_task(argv(g, args), { cwd = g.cwd, env = M.sdk_env() }, function(success, code, lines, output)
+        callback(success, code, lines, require("droid.build_errors").report(output, code, g.cwd))
+    end)
 end
 
 --- Run one Gradle invocation, notify how it went, then call
@@ -108,11 +111,11 @@ local function run_notified(args, ok_message, fail_label, on_complete)
         call(on_complete, false, -1)
         return
     end
-    run_gradle_task(g, args, function(success, code)
+    run_gradle_task(g, args, function(success, code, _, errors)
         if success then
             vim.notify(ok_message, vim.log.levels.INFO)
         else
-            vim.notify(("%s failed (exit code: %d)"):format(fail_label, code), vim.log.levels.ERROR)
+            vim.notify(("%s failed (exit code: %d)%s"):format(fail_label, code, errors), vim.log.levels.ERROR)
         end
         call(on_complete, success, code)
     end)
@@ -143,10 +146,10 @@ local function list_variants(g, callback)
         return
     end
 
-    run_gradle_task(g, { "tasks", "--group=install" }, function(success, code, lines)
+    run_gradle_task(g, { "tasks", "--group=install" }, function(success, code, lines, errors)
         if not success then
             vim.notify(
-                ("Failed to discover build variants (exit code: %d), see the droid panel"):format(code),
+                ("Failed to discover build variants (exit code: %d), see the droid panel%s"):format(code, errors),
                 vim.log.levels.ERROR
             )
             callback(nil)

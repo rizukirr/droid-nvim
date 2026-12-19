@@ -546,3 +546,74 @@ check("an emulator that does not boot in time is reported, a booted or ended one
     assert(watch("", false, true) == "", vim.inspect(notes))
     android.boot_timeout_ms = timeout
 end)
+
+check("build errors point to the source line, once each", function()
+    local build_errors = require "droid.build_errors"
+    local project = vim.fs.joinpath(root, "bad project")
+    local function path(rel)
+        local full = vim.fs.joinpath(project, rel)
+        write(full, { "" })
+        return full
+    end
+    local kt, java = path "app/src/main/kotlin/A.kt", path "app/src/main/java/B.java"
+    local layout, values = path "app/src/main/res/layout/bad.xml", path "app/src/main/res/values/bad.xml"
+    local manifest = path "app/src/main/AndroidManifest.xml"
+    local kts, groovy = path "app/build.gradle.kts", path "lib/build.gradle"
+    local output = table.concat({
+        "\27[1m<==---> 40% EXECUTING [1s]\27[m\27[26De: " .. vim.uri_from_fname(kt) .. ":4:12 Return type mismatch.",
+        "w: " .. vim.uri_from_fname(kt) .. ":1:1 unused",
+        "e: [ksp] " .. kt .. ":7: No provider",
+        java .. ":3: error: cannot find symbol",
+        "    Missing y;",
+        "  " .. java .. ":3: error: cannot find symbol",
+        "ERROR: " .. values .. ":2:25: Resource and asset merger: bad tag",
+        "     com.x.app-main-42:/layout/bad.xml:4: error: attribute android:nope not found.",
+        "     com.x.app-mergeDebugResources-38:/values/values.xml:298: error: not a source file",
+        "   > Resource compilation failed (Failed to compile resource file: "
+            .. layout
+            .. ": . Cause: javax.xml.stream.XMLStreamException: ParseError at [row,col]:[3,1]",
+        '     Message: Element type "View" is open.). Check logs for more details.',
+        manifest .. ":12:9-20:20 Error:",
+        "\tandroid:exported needs to be explicitly specified",
+        "e: " .. vim.uri_from_fname(kts) .. ":85:1: Unresolved reference 'nope'.",
+        "* Where:",
+        "Build file '" .. kts .. "' line: 85",
+        "* What went wrong:",
+        "Script compilation error:",
+        "* Where:",
+        "Build file '" .. groovy .. "' line: 2",
+        "* What went wrong:",
+        "A problem occurred evaluating project ':lib'.",
+        "> Could not get unknown property 'foo'",
+        "e: file:///gone/C.kt:1:1 not on disk",
+    }, "\r\n\r\n")
+    local got = vim.tbl_map(function(i)
+        return ("%s:%d:%s %s"):format(vim.fs.basename(i.filename), i.lnum, i.col or "", i.text)
+    end, build_errors.parse(output, project))
+    local want = {
+        "A.kt:4:12 Return type mismatch.",
+        "A.kt:7: No provider",
+        "B.java:3: cannot find symbol",
+        "bad.xml:2:25 Resource and asset merger: bad tag",
+        "bad.xml:4: attribute android:nope not found.",
+        'bad.xml:3:1 Element type "View" is open.',
+        "AndroidManifest.xml:12:9 android:exported needs to be explicitly specified",
+        "build.gradle.kts:85:1 Unresolved reference 'nope'.",
+        "build.gradle:2: A problem occurred evaluating project ':lib'. > Could not get unknown property 'foo'",
+    }
+    assert(vim.deep_equal(got, want), vim.inspect(got))
+end)
+
+check("a failed run fills quickfix, a stopped one leaves it, a good one empties only droid's list", function()
+    local build_errors = require "droid.build_errors"
+    local file = vim.fs.joinpath(root, "bad project", "lib", "build.gradle")
+    local output = file .. ":1: error: boom"
+    vim.fn.setqflist({}, " ", { title = "mine", items = { { text = "keep" } } })
+    assert(build_errors.report("", 0, root) == "" and vim.fn.getqflist({ title = 0 }).title == "mine")
+    assert(build_errors.report(output, 1, root) == ". 1 build error, :copen lists it")
+    assert(#vim.fn.getqflist() == 1 and vim.fn.getqflist({ title = 0 }).title == "Build errors")
+    assert(build_errors.report("", 129, root) == "" and #vim.fn.getqflist() == 1)
+    assert(build_errors.report("", 0, root) == "" and #vim.fn.getqflist() == 0)
+    vim.cmd "silent colder"
+    assert(vim.fn.getqflist()[1].text == "keep")
+end)
