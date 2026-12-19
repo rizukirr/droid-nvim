@@ -130,13 +130,14 @@ end
 
 --- Read the reports a run wrote into `dir`.
 ---@param dir string
----@param since integer seconds, older reports are from earlier runs
+---@param since {sec: integer, nsec: integer} start of the run, older reports are from earlier runs
 ---@return table[] cases
 function M._read_reports(dir, since)
     local cases = {}
     for _, path in ipairs(vim.fn.glob(vim.fn.escape(dir, "[]*?{}") .. "/*.xml", false, true)) do
         local stat = vim.uv.fs_stat(path)
-        if stat and stat.mtime.sec >= since then
+        local m = stat and stat.mtime
+        if m and (m.sec > since.sec or (m.sec == since.sec and m.nsec >= since.nsec)) then
             vim.list_extend(cases, M._parse_report(table.concat(vim.fn.readfile(path), "\n")))
         end
     end
@@ -244,8 +245,9 @@ function M.run(args, debug)
         :flatten(math.huge)
         :totable()
     local opts = { cwd = g.cwd, env = gradle.sdk_env() }
+    local port
     if debug then
-        local port = free_port()
+        port = free_port()
         cmd[#cmd + 1] = "-Pdroid.test.debugPort=" .. port
         local seen, attached = "", false
         opts.on_stdout = function(_, data)
@@ -264,11 +266,22 @@ function M.run(args, debug)
     end
 
     last = { args = args, debug = debug }
-    local since = os.time()
+    local since = vim.uv.clock_gettime "realtime"
     buffer.run_task(cmd, opts, function(success, code)
         -- -1: not started, and run_task said why.
         if code == -1 then
             return
+        end
+        if debug then
+            for _, session in pairs(dap.sessions()) do
+                if (session.config or {}).port == port and not session.closed then
+                    session:close()
+                end
+            end
+            -- Stopping the run (SIGHUP from jobstop, or SIGTERM) is not a failure.
+            if code == 129 or code == 143 then
+                return
+            end
         end
         local cases = M._read_reports(vim.fs.joinpath(dir, "build", "test-results", task), since)
         M._report(cases, success, g.cwd, file)

@@ -1363,3 +1363,61 @@ check("a test run goes to Gradle, and the last one runs again", function()
 
     panel.run_task, gradle.find_gradlew, vim.notify = run_task, find_gradlew, notify
 end)
+
+check("a report from before the run is skipped, even within the same second", function()
+    local dir = vim.fn.tempname()
+    vim.fn.mkdir(dir, "p")
+    local xml = '<testsuite><testcase classname="A" name="a" time="0"/></testsuite>'
+    vim.fn.writefile({ xml }, dir .. "/TEST-A.xml")
+    vim.uv.fs_utime(dir .. "/TEST-A.xml", 1000.5, 1000.5)
+    assert(#jvm_tests._read_reports(dir, { sec = 1000, nsec = 600000000 }) == 0)
+    assert(#jvm_tests._read_reports(dir, { sec = 1000, nsec = 400000000 }) == 1)
+    vim.fn.delete(dir, "rf")
+end)
+
+check("a stopped debug run closes its session and notifies nothing", function()
+    local panel = require "droid.buffer"
+    local gradle = require "droid.gradle"
+    local run_task, find_gradlew, notify, dap = panel.run_task, gradle.find_gradlew, vim.notify, package.loaded.dap
+    local messages, closed, other = {}, 0, 0
+    local port
+    gradle.find_gradlew = function()
+        return { gradlew = { "sh", "/p/gradlew" }, cwd = "/p" }
+    end
+    vim.notify = function(m)
+        messages[#messages + 1] = m
+    end
+    package.loaded.dap = {
+        adapters = { [require("droid.lsp.dap").JVM] = true },
+        sessions = function()
+            return {
+                {
+                    config = { port = port },
+                    close = function()
+                        closed = closed + 1
+                    end,
+                },
+                {
+                    config = { port = port },
+                    closed = true,
+                    close = function()
+                        other = other + 1
+                    end,
+                },
+                {
+                    config = { port = port + 1 },
+                    close = function()
+                        other = other + 1
+                    end,
+                },
+            }
+        end,
+    }
+    panel.run_task = function(cmd, _, cb)
+        port = tonumber(table.concat(cmd, " "):match "debugPort=(%d+)")
+        cb(false, 129)
+    end
+    jvm_tests.run({ testId = "A", moduleName = "p.test", uri = "file:///p/A.kt" }, true)
+    panel.run_task, gradle.find_gradlew, vim.notify, package.loaded.dap = run_task, find_gradlew, notify, dap
+    assert(closed == 1 and other == 0 and #messages == 0, vim.inspect { closed, other, messages })
+end)
