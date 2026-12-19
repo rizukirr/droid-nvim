@@ -134,7 +134,8 @@ end
 --- task is running there.
 ---@param cmd string[]
 ---@param opts? { cwd?: string, env?: table<string, string>, on_stdout?: fun(job: integer, data: string[]) }
----@param callback? fun(success: boolean, exit_code: integer, lines: string[]) `lines` is the output
+---@param callback? fun(success: boolean, exit_code: integer, lines: string[], output: string) `lines` is
+---the panel's text, wrapped at its width. `output` is what the command wrote, escape codes included.
 ---@return integer|nil job_id
 function M.run_task(cmd, opts, callback)
     local function done(...)
@@ -145,18 +146,24 @@ function M.run_task(cmd, opts, callback)
     if M.current_job_id and M.buffer_type == "task" then
         vim.notify("A task is already running in the droid panel", vim.log.levels.WARN)
         vim.schedule(function()
-            done(false, -1, {})
+            done(false, -1, {}, "")
         end)
         return nil
     end
 
     local buf = M.get_or_create("task", "horizontal")
+    local output = {}
     local ok, job_id = pcall(vim.api.nvim_buf_call, buf, function()
         return vim.fn.jobstart(cmd, {
             term = true,
             cwd = opts and opts.cwd,
             env = opts and opts.env,
-            on_stdout = opts and opts.on_stdout,
+            on_stdout = function(id, data)
+                output[#output + 1] = table.concat(data, "\n")
+                if opts and opts.on_stdout then
+                    opts.on_stdout(id, data)
+                end
+            end,
             on_exit = function(id, exit_code)
                 M.release_job(id)
                 vim.schedule(function()
@@ -166,7 +173,7 @@ function M.run_task(cmd, opts, callback)
                         M.focus()
                         M.scroll_to_bottom()
                     end
-                    done(exit_code == 0, exit_code, lines)
+                    done(exit_code == 0, exit_code, lines, table.concat(output))
                 end)
             end,
         })
@@ -174,7 +181,7 @@ function M.run_task(cmd, opts, callback)
     if not ok or job_id <= 0 then
         vim.notify("Could not start " .. tostring(cmd[1]) .. ": " .. tostring(job_id), vim.log.levels.ERROR)
         vim.schedule(function()
-            done(false, -1, {})
+            done(false, -1, {}, "")
         end)
         return nil
     end

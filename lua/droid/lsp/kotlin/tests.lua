@@ -149,11 +149,12 @@ end
 ---@param success boolean whether Gradle exited with 0
 ---@param root string
 ---@param file string
-function M._report(cases, success, root, file)
+---@param errors? string the build errors part of the message, see droid.build_errors
+function M._report(cases, success, root, file, errors)
     if #cases == 0 then
         -- The build failed before the tests, and the panel is open on why.
         vim.notify(
-            success and "No test results found" or "Tests did not run, see the droid panel",
+            success and "No test results found" or "Tests did not run, see the droid panel" .. (errors or ""),
             success and vim.log.levels.WARN or vim.log.levels.ERROR
         )
         return
@@ -267,7 +268,7 @@ function M.run(args, debug)
 
     last = { args = args, debug = debug }
     local since = vim.uv.clock_gettime "realtime"
-    buffer.run_task(cmd, opts, function(success, code)
+    buffer.run_task(cmd, opts, function(success, code, _, output)
         -- -1: not started, and run_task said why.
         if code == -1 then
             return
@@ -284,7 +285,7 @@ function M.run(args, debug)
             return
         end
         local cases = M._read_reports(vim.fs.joinpath(dir, "build", "test-results", task), since)
-        M._report(cases, success, g.cwd, file)
+        M._report(cases, success, g.cwd, file, require("droid.build_errors").report(output or "", code, g.cwd))
     end)
 end
 

@@ -426,6 +426,8 @@ The jump commands accept modifiers to open a split, for example `:vert DroidGrad
 
 Gradle tasks run in the droid panel. Closing the panel leaves the task running, and the panel opens again if the task fails.
 
+When a Gradle run fails, droid puts the errors in the quickfix list, each on the line it points to. Use `:copen` to see them, and `:cnext` from a code window to step through them. It reads errors from Kotlin, Java, resources, the manifest and Gradle build scripts, and the next run replaces them. An error that names no file and line is only in the droid panel.
+
 ### Device
 
 | Command | Description |
