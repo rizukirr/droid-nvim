@@ -1,0 +1,19 @@
+// Passed with -I when droid.nvim runs a test: prints each result, and makes
+// the test JVM wait for a debugger when droid names a port.
+allprojects {
+    tasks.withType(Test).configureEach {
+        testLogging {
+            events 'passed', 'failed', 'skipped', 'standardOut', 'standardError'
+            exceptionFormat = 'full'
+        }
+        def debugPort = project.findProperty('droid.test.debugPort')
+        if (debugPort) {
+            debugOptions {
+                enabled = true
+                server = true
+                suspend = true
+                port = debugPort as Integer
+            }
+        }
+    }
+}
