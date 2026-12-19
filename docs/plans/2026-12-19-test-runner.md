@@ -575,7 +575,7 @@ end)
 - Modify: `README.md`
 - Modify: `tests/lsp_spec.lua`
 
-- [ ] Step 1: In `lua/droid/lsp/kotlin/init.lua`, after `opts.runMainCodeLens = true` add:
+- [x] Step 1: In `lua/droid/lsp/kotlin/init.lua`, after `opts.runMainCodeLens = true` add:
 
 ```lua
     -- And the `intellij.jvm.runTest` command of the Run Test/Debug Test lenses.
@@ -592,7 +592,7 @@ In the `commands` table, change the comment to `-- The commands of the lenses ab
 
 Change the comment `-- Show code lenses (Run and Debug above `main`) when kotlin_ls attaches` to `-- Show code lenses (above `main` and above tests) when kotlin_ls attaches`.
 
-- [ ] Step 2: In `lua/droid/lsp/commands.lua`, after the `DroidGoToTest` command add:
+- [x] Step 2: In `lua/droid/lsp/commands.lua`, after the `DroidGoToTest` command add:
 
 ```lua
     -- Run or debug the test at the cursor (Kotlin LSP specific)
@@ -611,9 +611,9 @@ Change the comment `-- Show code lenses (Run and Debug above `main`) when kotlin
     end, {})
 ```
 
-- [ ] Step 3: In `lua/droid/config.lua:38`, change the comment to `-- Show Run/Debug lenses above main functions and tests; main and debugging need nvim-dap`. In the `README.md` config block, change the `code_lens` comment to `-- Run/Debug lenses above main and tests; `grx` runs one`.
+- [x] Step 3: In `lua/droid/config.lua:38`, change the comment to `-- Show Run/Debug lenses above main functions and tests; main and debugging need nvim-dap`. In the `README.md` config block, change the `code_lens` comment to `-- Run/Debug lenses above main and tests; `grx` runs one`.
 
-- [ ] Step 4: In `README.md`, before the heading `### Editor experience (Kotlin)`, add:
+- [x] Step 4: In `README.md`, before the heading `### Editor experience (Kotlin)`, add:
 
 ```markdown
 ### Running tests (Kotlin)
@@ -638,7 +638,7 @@ In the Kotlin command table, after the `:DroidGoToSuper` row, add:
 | `:DroidTestLast` | Run the last test again (Kotlin only) |
 ```
 
-- [ ] Step 5: In `tests/lsp_spec.lua`, in the check named `init options carry runMainCodeLens and the completion case sensitivity`, add after the `runMainCodeLens` assert: `assert(opts.runTestCodeLens == true, vim.inspect(opts))`.
+- [x] Step 5: In `tests/lsp_spec.lua`, in the check named `init options carry runMainCodeLens and the completion case sensitivity`, add after the `runMainCodeLens` assert: `assert(opts.runTestCodeLens == true, vim.inspect(opts))`.
 
-- [ ] Step 6: Run the clause.
-- [ ] Step 7: Commit as `feat: test lenses, :DroidTest and :DroidTestLast`
+- [x] Step 6: Run the clause.
+- [x] Step 7: Commit as `feat: test lenses, :DroidTest and :DroidTestLast`
