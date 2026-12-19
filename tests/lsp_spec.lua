@@ -819,6 +819,7 @@ end)
 check("init options carry runMainCodeLens and the completion case sensitivity", function()
     local opts = kotlin_lsp._init_options {}
     assert(opts.runMainCodeLens == true, vim.inspect(opts))
+    assert(opts.runTestCodeLens == true, vim.inspect(opts))
     assert(opts.completion == nil, vim.inspect(opts))
     local set = kotlin_lsp._init_options { completion_case_sensitivity = "none" }
     assert(set.completion and set.completion.caseSensitivity == "none", vim.inspect(set))

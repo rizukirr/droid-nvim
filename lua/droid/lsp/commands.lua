@@ -231,6 +231,21 @@ function M.setup()
         require("droid.lsp.kotlin.related_tests").go()
     end, {})
 
+    -- Run or debug the test at the cursor (Kotlin LSP specific)
+    cmd("DroidTest", function(opts)
+        local mode = opts.fargs[1]
+        if mode and mode ~= "debug" then
+            vim.notify("Usage: :DroidTest [debug]", vim.log.levels.WARN)
+            return
+        end
+        require("droid.lsp.kotlin.tests").run_at_cursor(mode == "debug")
+    end, { nargs = "?", complete = complete_from { "debug" } })
+
+    -- Run the last test again, in the same mode
+    cmd("DroidTestLast", function()
+        require("droid.lsp.kotlin.tests").run_last()
+    end, {})
+
     -- Jump to the declaration the one at the cursor overrides or implements (Kotlin LSP specific)
     cmd("DroidGoToSuper", function()
         require("droid.lsp.kotlin.super_declarations").go()

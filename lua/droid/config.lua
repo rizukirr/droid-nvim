@@ -35,7 +35,7 @@ local defaults = {
             -- Case matching of completion: "none", "firstLetter" or "all". nil keeps
             -- the server default, "firstLetter". Applies after :DroidLspRestart.
             completion_case_sensitivity = nil,
-            code_lens = true, -- Show Run/Debug lenses above main functions; running one needs nvim-dap
+            code_lens = true, -- Show Run/Debug lenses above main functions and tests; main and debugging need nvim-dap
             -- Share one kotlin-lsp between Neovim instances on the same project
             -- through the lsp-router that ships with kotlin-lsp 271+. The server
             -- outlives Neovim and exits 10s after its last client leaves.

@@ -119,7 +119,7 @@ require("droid").setup({
             -- Hide a code only on declarations carrying one of the annotations
             suppress_when_annotated = { FunctionName = { "Composable" } },
             completion_case_sensitivity = nil, -- "none", "firstLetter" or "all"; nil keeps the server default
-            code_lens = true,              -- Run/Debug lenses above main; `grx` runs one (needs nvim-dap)
+            code_lens = true,              -- Run/Debug lenses above main and tests; `grx` runs one
             inlay_hints = {
                 enabled = true,
                 parameters = true,
@@ -336,6 +336,20 @@ A configuration can also set `args`, `vmArgs`, `cwd`, `env`, `envFile` and `step
 
 `:DroidThreadDump` opens the threads of the current debug session, with their stacks, in a scratch buffer. It works while the program runs or is paused.
 
+### Running tests (Kotlin)
+
+Run Test and Debug Test lenses show above each test class and test method, and `grx` runs the one on the line. They cover unit tests that run on your computer, in Android modules (`src/test`) and in Kotlin JVM modules. Tests that need a device (`src/androidTest`) are not supported.
+
+| Command | Description |
+|---------|-------------|
+| `:DroidTest` | Run the test around the cursor: the method, else its class |
+| `:DroidTest debug` | Debug it, stopping at your nvim-dap breakpoints |
+| `:DroidTestLast` | Run the last test again, in the same mode |
+
+droid runs the module's own Gradle test task in the droid panel, so a test behaves as it does on the command line. Failed tests go to the quickfix list, each on the line that failed, and `gf` on a stack frame in the panel opens its source. Save your files first, since Gradle runs what is on disk. `:DroidGradleStop` stops a run.
+
+It needs Gradle 7.6 or later, and nvim-dap for debugging.
+
 ### Editor experience (Kotlin)
 
 Small quality-of-life features for editing `.kt` buffers. Everything below is on
@@ -499,6 +513,8 @@ These commands work in `.kt` and `.groovy` buffers with their respective LSP att
 | `:DroidReferences` | Find all references (opens quickfix list - navigate with `:cnext`, `:cprev`, `:cfirst`, `:clast`) |
 | `:DroidGoToTest` | Jump from a class to its tests, or from a test to the class it tests (Kotlin only) |
 | `:DroidGoToSuper` | Jump to the declaration the one at the cursor overrides or implements (Kotlin only) |
+| `:DroidTest [debug]` | Run or debug the test around the cursor (Kotlin only) |
+| `:DroidTestLast` | Run the last test again (Kotlin only) |
 | `:DroidCallHierarchy [incoming\|outgoing]` | Calls to the symbol under the cursor, or calls it makes (default `incoming`) |
 | `:DroidTypeHierarchy [subtypes\|supertypes]` | Implementations of the type under the cursor, or its base types (default `subtypes`) |
 | `:DroidRename` | Rename symbol |
