@@ -19,6 +19,7 @@ droid cannot run or debug a JVM unit test from the editor (issue #17). kotlin-ls
 5. `:DroidTestLast` runs the last test again in the same mode. Criterion: a spec check that the same arguments are used.
 6. Failed tests go to the quickfix list on the line of the test that failed, and one message gives the counts. Criterion: on both projects the list holds the failing test with its file and line.
 7. Clear messages instead of silence: nvim-dap missing, device tests (`androidTest`), no test found, and unsaved changes. Criterion: spec checks on the messages.
+8. Stopping a run with `:DroidGradleStop` ends the test and its nvim-dap session, and says only that it stopped. Criterion: a real-server debug run stopped at a breakpoint leaves no test JVM and no session, with no message about results.
 
 ## Non-goals
 
