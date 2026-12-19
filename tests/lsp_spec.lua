@@ -1420,4 +1420,17 @@ check("a stopped debug run closes its session and notifies nothing", function()
     jvm_tests.run({ testId = "A", moduleName = "p.test", uri = "file:///p/A.kt" }, true)
     panel.run_task, gradle.find_gradlew, vim.notify, package.loaded.dap = run_task, find_gradlew, notify, dap
     assert(closed == 1 and other == 0 and #messages == 0, vim.inspect { closed, other, messages })
+
+    -- A run without debug is silent too.
+    panel.run_task, gradle.find_gradlew, vim.notify =
+        function(_, _, cb)
+            cb(false, 143)
+        end, function()
+            return { gradlew = { "sh", "/p/gradlew" }, cwd = "/p" }
+        end, function(m)
+            messages[#messages + 1] = m
+        end
+    jvm_tests.run({ testId = "A", moduleName = "p.test", uri = "file:///p/A.kt" }, false)
+    panel.run_task, gradle.find_gradlew, vim.notify = run_task, find_gradlew, notify
+    assert(#messages == 0, vim.inspect(messages))
 end)

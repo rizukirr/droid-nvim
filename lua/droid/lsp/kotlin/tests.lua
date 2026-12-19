@@ -278,10 +278,10 @@ function M.run(args, debug)
                     session:close()
                 end
             end
-            -- Stopping the run (SIGHUP from jobstop, or SIGTERM) is not a failure.
-            if code == 129 or code == 143 then
-                return
-            end
+        end
+        -- Stopping the run (SIGHUP from jobstop, or SIGTERM) is not a failure.
+        if code == 129 or code == 143 then
+            return
         end
         local cases = M._read_reports(vim.fs.joinpath(dir, "build", "test-results", task), since)
         M._report(cases, success, g.cwd, file)
