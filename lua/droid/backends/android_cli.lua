@@ -198,8 +198,10 @@ end
 ---@param name string AVD name
 ---@param on_fail fun(msg: string)|nil
 ---@param on_done? fun(stdout: string)
-function M.start_emulator(name, on_fail, on_done)
-    run({ "emulator", "start", name }, ("emulator start %s"):format(name), function(result)
+---@param cold? boolean boot without the saved snapshot
+function M.start_emulator(name, on_fail, on_done, cold)
+    local args = cold and { "emulator", "start", "--cold", name } or { "emulator", "start", name }
+    run(args, ("emulator start %s"):format(name), function(result)
         if on_done then
             on_done(result.stdout or "")
         end

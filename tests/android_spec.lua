@@ -486,3 +486,63 @@ check("the trace around the cursor, or the last one, goes to quickfix in order",
     assert(items[1].valid == 0 and items[1].text == "FATAL EXCEPTION: main")
     vim.fn.delete(root, "rf")
 end)
+
+check(":DroidEmulator cold skips the snapshot on both backends", function()
+    local args_log = vim.fs.joinpath(root, "args.log")
+    local fake = vim.fs.joinpath(root, "cold", "emulator")
+    write(fake, { "#!/bin/sh", 'echo "$*" >> "' .. args_log .. '"' }, true)
+    local ended = 0
+    local function on_exit()
+        ended = ended + 1
+    end
+    android.start_emulator(fake, "P", nil, true, on_exit)
+    vim.wait(3000, function()
+        return ended == 1
+    end)
+    android.start_emulator(fake, "P", nil, false, on_exit)
+    vim.wait(3000, function()
+        return ended == 2
+    end)
+    local lines = vim.fn.readfile(args_log)
+    assert(lines[1]:find("-avd P -no-snapshot-load", 1, true), vim.inspect(lines))
+    assert(not lines[2]:find("snapshot", 1, true), vim.inspect(lines))
+
+    local cli = require "droid.backends.android_cli"
+    local system, argv = vim.system, cli.argv
+    local ran = {}
+    cli.argv = function(args)
+        return args
+    end
+    vim.system = function(cmd)
+        ran[#ran + 1] = table.concat(cmd, " ")
+    end
+    cli.start_emulator("P", nil, nil, true)
+    cli.start_emulator "P"
+    vim.system, cli.argv = system, argv
+    assert(ran[1] == "emulator start --cold P" and ran[2] == "emulator start P", vim.inspect(ran))
+end)
+
+check("an emulator that does not boot in time is reported, a booted or ended one is not", function()
+    local timeout = android.boot_timeout_ms
+    android.boot_timeout_ms = 20
+    local function watch(devices, cold, cancel)
+        notes = {}
+        vim.env.FAKE_DEVICES = devices
+        vim.env.FAKE_AVD_NAME = "P"
+        local stop = android._watch_boot("P", cold)
+        if cancel then
+            stop()
+        end
+        vim.wait(1000, function()
+            return #notes > 0
+        end)
+        return table.concat(notes, "\n")
+    end
+    local booted = "emulator-5554\tdevice model:x"
+    assert(watch("emulator-5554\toffline"):find(":DroidEmulator cold", 1, true), vim.inspect(notes))
+    local cold = watch("emulator-5554\toffline", true)
+    assert(cold:find("has still not booted", 1, true) and not cold:find ":DroidEmulator", cold)
+    assert(watch(booted) == "", vim.inspect(notes))
+    assert(watch("", false, true) == "", vim.inspect(notes))
+    android.boot_timeout_ms = timeout
+end)

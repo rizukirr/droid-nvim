@@ -431,8 +431,11 @@ Gradle tasks run in the droid panel. Closing the panel leaves the task running, 
 | Command | Description |
 | --- | --- |
 | `:DroidEmulator` | Start an emulator, or pick "+ Create New Emulator" or "- Delete Emulator" |
+| `:DroidEmulator cold` | The same, but do a full boot instead of loading the saved snapshot |
 | `:DroidEmulatorStop` | Stop emulator |
 | `:DroidMirror` | Mirror device screen (scrcpy) |
+
+When an emulator has not booted after 3 minutes, droid says so. A broken snapshot can cause that, and `:DroidEmulator cold` starts without it. The emulator keeps your apps and data.
 
 Deleting an emulator asks which one, then asks to confirm, since its data is lost. Creating an emulator runs in the droid panel, so you can watch its output, and a notification says whether the AVD was created. Starting one runs in the background and notifies once it has booted or failed.
 

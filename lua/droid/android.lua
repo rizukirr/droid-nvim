@@ -9,6 +9,10 @@ M._cached_sdk_path = nil
 -- hung daemon or offline device cannot freeze it.
 local SYNC_TIMEOUT_MS = 10000
 
+-- How long an emulator may take to boot before droid says it looks stuck. A
+-- full boot takes about a minute.
+M.boot_timeout_ms = 180000
+
 -- Locate the project root: the nearest settings script, else gradlew.
 local function find_project_root()
     local cwd = vim.fn.getcwd()
@@ -390,8 +394,14 @@ end
 ---@param emulator string
 ---@param avd string
 ---@param on_fail fun(msg: string)|nil
-function M.start_emulator(emulator, avd, on_fail)
-    local cmd = M.build_emulator_command(emulator, { "-avd", avd })
+---@param cold? boolean boot without the saved snapshot
+---@param on_exit? fun() runs when the emulator ends, however it ended
+function M.start_emulator(emulator, avd, on_fail, cold, on_exit)
+    local args = { "-avd", avd }
+    if cold then
+        args[#args + 1] = "-no-snapshot-load"
+    end
+    local cmd = M.build_emulator_command(emulator, args)
     local last, telling
     local function collect(_, data)
         for _, line in ipairs(data) do
@@ -409,6 +419,9 @@ function M.start_emulator(emulator, avd, on_fail)
         on_stdout = collect,
         on_stderr = collect,
         on_exit = vim.schedule_wrap(function(_, exit_code)
+            if on_exit then
+                on_exit()
+            end
             if exit_code ~= 0 and on_fail then
                 on_fail(telling or last or ("emulator exited with code " .. exit_code))
             end
@@ -595,7 +608,8 @@ end
 ---@param avd string
 ---@param on_fail? fun(msg: string)
 ---@param on_started? fun()
-function M.start_emulator_via_cli(avd, on_fail, on_started)
+---@param cold? boolean boot without the saved snapshot
+function M.start_emulator_via_cli(avd, on_fail, on_started, cold)
     local cli = require "droid.backends.android_cli"
     cli.start_emulator(avd, on_fail, function(stdout)
         local adb = M.get_adb_path()
@@ -619,7 +633,51 @@ function M.start_emulator_via_cli(avd, on_fail, on_started)
                 on_fail(detail ~= "" and detail or "it did not come online")
             end
         end)
-    end)
+    end, cold)
+end
+
+--- Warn once when `avd` has not booted within boot_timeout_ms. A saved
+--- snapshot that went bad makes the emulator load forever while its memory
+--- grows, and neither the emulator nor android-cli reports that.
+---@param avd string
+---@param cold boolean|nil whether this start already skipped the snapshot
+---@return fun() cancel
+function M._watch_boot(avd, cold)
+    local cancelled = false
+    local function warn()
+        if cancelled then
+            return
+        end
+        local hint = cold and "Close its window and try again"
+            or "Its saved snapshot may be broken: close its window, then run :DroidEmulator cold"
+        vim.notify(("Emulator %s has still not booted. %s"):format(avd, hint), vim.log.levels.WARN)
+    end
+    vim.defer_fn(function()
+        local adb = not cancelled and M.get_adb_path()
+        if not adb then
+            return
+        end
+        M.get_devices_with_avds(adb, function(devices)
+            for _, d in ipairs(devices) do
+                if d.avd == avd then
+                    vim.system(
+                        { adb, "-s", d.id, "shell", "getprop", "sys.boot_completed" },
+                        { text = true, timeout = SYNC_TIMEOUT_MS },
+                        vim.schedule_wrap(function(result)
+                            if vim.trim(result.stdout or "") ~= "1" then
+                                warn()
+                            end
+                        end)
+                    )
+                    return
+                end
+            end
+            warn()
+        end)
+    end, M.boot_timeout_ms)
+    return function()
+        cancelled = true
+    end
 end
 
 local function run_avd_create(avdmanager, name, image_pkg, device_id)
@@ -803,7 +861,8 @@ local function prompt_and_launch(avds, launch_fn)
     end)
 end
 
-function M.launch_emulator()
+---@param cold? boolean boot without the saved snapshot
+function M.launch_emulator(cold)
     local cli = require "droid.backends.android_cli"
     if cli.prefers "emulator" then
         cli.list_avds(function(avds)
@@ -811,11 +870,14 @@ function M.launch_emulator()
                 -- Not in the panel: a task replacing it there would kill the
                 -- emulator along with the CLI.
                 vim.notify(("Starting emulator %s, this can take a minute..."):format(choice), vim.log.levels.INFO)
+                local cancel_watch = M._watch_boot(choice, cold)
                 M.start_emulator_via_cli(choice, function(msg)
+                    cancel_watch()
                     vim.notify(("Emulator %s failed to start: %s"):format(choice, msg), vim.log.levels.ERROR)
                 end, function()
+                    cancel_watch()
                     vim.notify("Emulator started: " .. choice, vim.log.levels.INFO)
-                end)
+                end, cold)
             end)
         end)
         return
@@ -830,7 +892,7 @@ function M.launch_emulator()
         vim.notify("Launching Emulator: " .. choice, vim.log.levels.INFO)
         M.start_emulator(emulator, choice, function(msg)
             vim.notify("Failed to launch Emulator " .. choice .. ": " .. msg, vim.log.levels.ERROR)
-        end)
+        end, cold, M._watch_boot(choice, cold))
     end)
 end
 
