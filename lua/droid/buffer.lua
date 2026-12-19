@@ -133,7 +133,7 @@ end
 --- and takes focus so the output is in front of you. Refused while another
 --- task is running there.
 ---@param cmd string[]
----@param opts? { cwd?: string, env?: table<string, string> }
+---@param opts? { cwd?: string, env?: table<string, string>, on_stdout?: fun(job: integer, data: string[]) }
 ---@param callback? fun(success: boolean, exit_code: integer, lines: string[]) `lines` is the output
 ---@return integer|nil job_id
 function M.run_task(cmd, opts, callback)
@@ -156,6 +156,7 @@ function M.run_task(cmd, opts, callback)
             term = true,
             cwd = opts and opts.cwd,
             env = opts and opts.env,
+            on_stdout = opts and opts.on_stdout,
             on_exit = function(id, exit_code)
                 M.release_job(id)
                 vim.schedule(function()

@@ -819,6 +819,7 @@ end)
 check("init options carry runMainCodeLens and the completion case sensitivity", function()
     local opts = kotlin_lsp._init_options {}
     assert(opts.runMainCodeLens == true, vim.inspect(opts))
+    assert(opts.runTestCodeLens == true, vim.inspect(opts))
     assert(opts.completion == nil, vim.inspect(opts))
     local set = kotlin_lsp._init_options { completion_case_sensitivity = "none" }
     assert(set.completion and set.completion.caseSensitivity == "none", vim.inspect(set))
@@ -1217,4 +1218,219 @@ check("inspection profile edits are written, unless the user had unsaved changes
     ext_profiles._save_profiles(paths, {})
     assert(not vim.bo[b].modified and vim.fn.readfile(profile)[1] == "<component/>")
     vim.api.nvim_buf_delete(b, { force = true })
+end)
+
+local jvm_tests = require "droid.lsp.kotlin.tests"
+
+check("a test's module becomes its Gradle test task", function()
+    assert(jvm_tests._task "Deeno.app.debugUnitTest" == "testDebugUnitTest")
+    assert(jvm_tests._task "probe.test" == "test")
+    assert(jvm_tests._task "probe.shared.jvmTest" == "jvmTest")
+    assert(jvm_tests._task "Deeno.app.debugAndroidTest" == nil)
+    assert(jvm_tests._task "Deeno.app.androidTest" == nil)
+
+    local root = vim.fn.tempname()
+    vim.fn.mkdir(root .. "/core/data/src/test", "p")
+    vim.fn.writefile({}, root .. "/core/data/build.gradle.kts")
+    local dir, path = jvm_tests._module(root .. "/core/data/src/test/ATest.kt", root)
+    assert(dir == root .. "/core/data" and path == ":core:data:", path)
+    dir, path = jvm_tests._module(root .. "/src/test/ATest.kt", root)
+    assert(dir == root and path == ":", path)
+    vim.fn.delete(root, "rf")
+end)
+
+check("a Gradle test report becomes counts and quickfix items", function()
+    local root = vim.fn.tempname()
+    local source = root .. "/src/test/kotlin/demo/CalcTest.kt"
+    vim.fn.mkdir(vim.fs.dirname(source), "p")
+    vim.fn.writefile({ "package demo" }, source)
+    local cases = jvm_tests._parse_report(table.concat({
+        '<testsuite name="demo.CalcTest" tests="3">',
+        '  <testcase name="adds" classname="demo.CalcTest" time="0.001"/>',
+        '  <testcase name="fails on purpose" classname="demo.CalcTest" time="0.002">',
+        '    <failure message="expected:&lt;5&gt; but was:&lt;4&gt;&#10;more" type="E">expected:&lt;5&gt;',
+        "\tat org.junit.Assert.fail(Assert.java:89)",
+        "\tat demo.CalcTest.fails on purpose(CalcTest.kt:15)",
+        "</failure>",
+        "  </testcase>",
+        '  <testcase name="later" classname="demo.CalcTest" time="0.0">',
+        "    <skipped/>",
+        "  </testcase>",
+        '  <system-out><![CDATA[<testcase name="printed" classname="x"/>]]></system-out>',
+        "</testsuite>",
+    }, "\n"))
+    assert(#cases == 3, vim.inspect(cases))
+    assert(cases[1].status == "passed" and cases[2].status == "failed" and cases[3].status == "skipped")
+
+    local messages = {}
+    local notify = vim.notify
+    vim.notify = function(m)
+        messages[#messages + 1] = m
+    end
+    jvm_tests._report(cases, false, root, root .. "/Other.kt")
+    local list = vim.fn.getqflist { title = 0, items = 0 }
+    assert(list.title == "Test failures" and #list.items == 1, vim.inspect(list))
+    assert(list.items[1].lnum == 15, vim.inspect(list))
+    assert(vim.api.nvim_buf_get_name(list.items[1].bufnr) == source, vim.inspect(list))
+    assert(list.items[1].text == "fails on purpose: expected:<5> but was:<4>", list.items[1].text)
+    assert(messages[1]:find("1 failed, 1 passed, 1 skipped", 1, true), messages[1])
+
+    -- A clean rerun empties droid's own list.
+    jvm_tests._report({ cases[1] }, true, root, source)
+    assert(#vim.fn.getqflist() == 0)
+    jvm_tests._report({}, false, root, source)
+    vim.notify = notify
+    assert(messages[3]:find("did not run", 1, true), messages[3])
+    vim.fn.delete(root, "rf")
+end)
+
+check("the test at the cursor is the method, else the class, else the first class", function()
+    local function at(line, char)
+        return { start = { line = line, character = char }, ["end"] = { line = line, character = char + 3 } }
+    end
+    local function lines(first, last)
+        return { start = { line = first, character = 0 }, ["end"] = { line = last, character = 1 } }
+    end
+    local tests = {
+        { id = "ATest", kind = "SUITE", range = at(5, 6) },
+        { id = "ATest#one", kind = "TEST", range = at(8, 8) },
+        { id = "BTest", kind = "SUITE", range = at(20, 6) },
+    }
+    local symbols = {
+        {
+            range = lines(5, 15),
+            selectionRange = at(5, 6),
+            children = {
+                { range = lines(7, 10), selectionRange = at(8, 8) },
+                { range = lines(12, 14), selectionRange = at(12, 8) },
+            },
+        },
+        { range = lines(20, 25), selectionRange = at(20, 6) },
+    }
+    assert(jvm_tests._pick(tests, symbols, 7).id == "ATest#one")
+    assert(jvm_tests._pick(tests, symbols, 13).id == "ATest")
+    assert(jvm_tests._pick(tests, symbols, 22).id == "BTest")
+    assert(jvm_tests._pick(tests, symbols, 0).id == "ATest")
+    assert(jvm_tests._pick({}, symbols, 0) == nil)
+end)
+
+check("a test run goes to Gradle, and the last one runs again", function()
+    local panel = require "droid.buffer"
+    local gradle = require "droid.gradle"
+    local run_task, find_gradlew, notify = panel.run_task, gradle.find_gradlew, vim.notify
+    local commands, messages = {}, {}
+    panel.run_task = function(cmd)
+        commands[#commands + 1] = cmd
+    end
+    gradle.find_gradlew = function()
+        return { gradlew = { "sh", "/p/gradlew" }, cwd = "/p" }
+    end
+    vim.notify = function(m)
+        messages[#messages + 1] = m
+    end
+
+    jvm_tests.run_last()
+    assert(messages[1]:find("No test has run", 1, true), messages[1])
+    jvm_tests.run_lens {
+        arguments = {
+            {
+                testId = "demo.CalcTest#adds",
+                moduleName = "p.test",
+                uri = "file:///p/src/test/CalcTest.kt",
+                noDebug = true,
+            },
+        },
+    }
+    jvm_tests.run_last()
+    assert(#commands == 2 and vim.deep_equal(commands[1], commands[2]), vim.inspect(commands))
+    local line = table.concat(commands[1], " ")
+    assert(line:find("sh /p/gradlew --console=plain -I ", 1, true) == 1, line)
+    assert(line:find("droid-tests.init.gradle :test --rerun --tests demo.CalcTest.adds", 1, true), line)
+    assert(not line:find("debugPort", 1, true), line)
+
+    jvm_tests.run({ testId = "A", moduleName = "p.debugAndroidTest", uri = "file:///p/A.kt" }, false)
+    assert(messages[#messages]:find("device", 1, true), messages[#messages])
+    jvm_tests.run({ testId = "A", moduleName = "p.test", uri = "file:///p/A.kt" }, true)
+    assert(messages[#messages]:find "nvim%-dap", messages[#messages])
+    assert(#commands == 2, vim.inspect(commands))
+
+    local buf = vim.fn.bufadd "/p/Unsaved.kt"
+    vim.fn.bufload(buf)
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "x" })
+    jvm_tests.run({ testId = "A", moduleName = "p.test", uri = "file:///p/Unsaved.kt" }, false)
+    assert(messages[#messages]:find("unsaved", 1, true), messages[#messages])
+    vim.api.nvim_buf_delete(buf, { force = true })
+
+    panel.run_task, gradle.find_gradlew, vim.notify = run_task, find_gradlew, notify
+end)
+
+check("a report from before the run is skipped, even within the same second", function()
+    local dir = vim.fn.tempname()
+    vim.fn.mkdir(dir, "p")
+    local xml = '<testsuite><testcase classname="A" name="a" time="0"/></testsuite>'
+    vim.fn.writefile({ xml }, dir .. "/TEST-A.xml")
+    vim.uv.fs_utime(dir .. "/TEST-A.xml", 1000.5, 1000.5)
+    assert(#jvm_tests._read_reports(dir, { sec = 1000, nsec = 600000000 }) == 0)
+    assert(#jvm_tests._read_reports(dir, { sec = 1000, nsec = 400000000 }) == 1)
+    vim.fn.delete(dir, "rf")
+end)
+
+check("a stopped debug run closes its session and notifies nothing", function()
+    local panel = require "droid.buffer"
+    local gradle = require "droid.gradle"
+    local run_task, find_gradlew, notify, dap = panel.run_task, gradle.find_gradlew, vim.notify, package.loaded.dap
+    local messages, closed, other = {}, 0, 0
+    local port
+    gradle.find_gradlew = function()
+        return { gradlew = { "sh", "/p/gradlew" }, cwd = "/p" }
+    end
+    vim.notify = function(m)
+        messages[#messages + 1] = m
+    end
+    package.loaded.dap = {
+        adapters = { [require("droid.lsp.dap").JVM] = true },
+        sessions = function()
+            return {
+                {
+                    config = { port = port },
+                    close = function()
+                        closed = closed + 1
+                    end,
+                },
+                {
+                    config = { port = port },
+                    closed = true,
+                    close = function()
+                        other = other + 1
+                    end,
+                },
+                {
+                    config = { port = port + 1 },
+                    close = function()
+                        other = other + 1
+                    end,
+                },
+            }
+        end,
+    }
+    panel.run_task = function(cmd, _, cb)
+        port = tonumber(table.concat(cmd, " "):match "debugPort=(%d+)")
+        cb(false, 129)
+    end
+    jvm_tests.run({ testId = "A", moduleName = "p.test", uri = "file:///p/A.kt" }, true)
+    panel.run_task, gradle.find_gradlew, vim.notify, package.loaded.dap = run_task, find_gradlew, notify, dap
+    assert(closed == 1 and other == 0 and #messages == 0, vim.inspect { closed, other, messages })
+
+    -- A run without debug is silent too.
+    panel.run_task, gradle.find_gradlew, vim.notify =
+        function(_, _, cb)
+            cb(false, 143)
+        end, function()
+            return { gradlew = { "sh", "/p/gradlew" }, cwd = "/p" }
+        end, function(m)
+            messages[#messages + 1] = m
+        end
+    jvm_tests.run({ testId = "A", moduleName = "p.test", uri = "file:///p/A.kt" }, false)
+    panel.run_task, gradle.find_gradlew, vim.notify = run_task, find_gradlew, notify
+    assert(#messages == 0, vim.inspect(messages))
 end)

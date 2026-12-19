@@ -356,6 +356,8 @@ function M._init_options(kotlin_cfg)
     opts.defaultSdk = kotlin_cfg.jdk_for_symbol_resolution
     -- droid handles the `intellij.jvm.runMain` command of the Run/Debug lenses.
     opts.runMainCodeLens = true
+    -- And the `intellij.jvm.runTest` command of the Run Test/Debug Test lenses.
+    opts.runTestCodeLens = true
     if kotlin_cfg.completion_case_sensitivity then
         opts.completion = { caseSensitivity = kotlin_cfg.completion_case_sensitivity }
     end
@@ -437,10 +439,13 @@ function M.start(cfg)
         root_markers = root_markers,
         settings = settings,
         init_options = init_opts,
-        -- The command of the Run and Debug lenses above `main`.
+        -- The commands of the lenses above `main` and above tests.
         commands = {
             ["intellij.jvm.runMain"] = function(command)
                 require("droid.lsp.dap").run_main(command)
+            end,
+            ["intellij.jvm.runTest"] = function(command)
+                require("droid.lsp.kotlin.tests").run_lens(command)
             end,
         },
         capabilities = {
@@ -511,7 +516,7 @@ function M.start(cfg)
         })
     end
 
-    -- Show code lenses (Run and Debug above `main`) when kotlin_ls attaches
+    -- Show code lenses (above `main` and above tests) when kotlin_ls attaches
     if kotlin_cfg.code_lens ~= false then
         vim.api.nvim_create_autocmd("LspAttach", {
             group = vim.api.nvim_create_augroup("DroidKotlinCodeLens", { clear = true }),
