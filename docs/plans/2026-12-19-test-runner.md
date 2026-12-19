@@ -21,7 +21,7 @@
 - Modify: `lua/droid/buffer.lua` (`run_task`)
 - Modify: `tests/lsp_spec.lua` (append)
 
-- [ ] Step 1: Create `gradle/droid-tests.init.gradle`:
+- [x] Step 1: Create `gradle/droid-tests.init.gradle`:
 
 ```groovy
 // Passed with -I when droid.nvim runs a test: prints each result, and makes
@@ -45,9 +45,9 @@ allprojects {
 }
 ```
 
-- [ ] Step 2: In `lua/droid/buffer.lua`, `run_task`: change the `opts` annotation to `---@param opts? { cwd?: string, env?: table<string, string>, on_stdout?: fun(job: integer, data: string[]) }` and add `on_stdout = opts and opts.on_stdout,` after the `env` line of the `jobstart` options.
+- [x] Step 2: In `lua/droid/buffer.lua`, `run_task`: change the `opts` annotation to `---@param opts? { cwd?: string, env?: table<string, string>, on_stdout?: fun(job: integer, data: string[]) }` and add `on_stdout = opts and opts.on_stdout,` after the `env` line of the `jobstart` options.
 
-- [ ] Step 3: Create `lua/droid/lsp/kotlin/tests.lua`:
+- [x] Step 3: Create `lua/droid/lsp/kotlin/tests.lua`:
 
 ```lua
 --- Run and debug JVM unit tests through Gradle's own test task. The server
@@ -418,7 +418,7 @@ end
 return M
 ```
 
-- [ ] Step 4: Append to `tests/lsp_spec.lua`:
+- [x] Step 4: Append to `tests/lsp_spec.lua`:
 
 ```lua
 local jvm_tests = require "droid.lsp.kotlin.tests"
@@ -561,8 +561,8 @@ check("a test run goes to Gradle, and the last one runs again", function()
 end)
 ```
 
-- [ ] Step 5: Run `stylua lua tests`, then `nvim --headless -u NONE --cmd "set rtp+=." -l tests/lsp_spec.lua && stylua --check lua tests`
-- [ ] Step 6: Commit as `feat: run and debug JVM tests through Gradle`
+- [x] Step 5: Run `stylua lua tests`, then `nvim --headless -u NONE --cmd "set rtp+=." -l tests/lsp_spec.lua && stylua --check lua tests`
+- [x] Step 6: Commit as `feat: run and debug JVM tests through Gradle`
 
 ### Task 2: Lenses, commands and README → verify: `nvim --headless -u NONE --cmd "set rtp+=." -l tests/lsp_spec.lua && nvim --headless -u NONE --cmd "set rtp+=." -l tests/android_spec.lua && stylua --check lua tests && grep -q DroidTestLast README.md` exits 0
 
