@@ -155,9 +155,19 @@ function M.setup_commands()
 
     -- The picker's "+ Create New Emulator" and "- Delete Emulator" entries
     -- create and delete AVDs.
-    vim.api.nvim_create_user_command("DroidEmulator", function()
-        android.launch_emulator()
-    end, {})
+    vim.api.nvim_create_user_command("DroidEmulator", function(opts)
+        local mode = opts.fargs[1]
+        if mode and mode ~= "cold" then
+            vim.notify("Usage: :DroidEmulator [cold]", vim.log.levels.WARN)
+            return
+        end
+        android.launch_emulator(mode == "cold")
+    end, {
+        nargs = "?",
+        complete = function()
+            return { "cold" }
+        end,
+    })
 
     vim.api.nvim_create_user_command("DroidEmulatorStop", function()
         android.stop_emulator()
