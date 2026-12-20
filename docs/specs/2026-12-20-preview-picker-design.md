@@ -1,7 +1,7 @@
 ---
 title: Pick a Compose preview from a list
 date: 2026-12-20
-status: draft
+status: approved
 ---
 
 # Pick a Compose preview from a list: Design
