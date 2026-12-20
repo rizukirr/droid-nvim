@@ -112,7 +112,7 @@ local function check_android_cli()
         h.warn(
             "`android` binary not found on PATH",
             "Install android-cli from https://developer.android.com/tools/agents. "
-                .. "Until then droid uses adb, emulator and avdmanager, and :DroidScreenshot and :DroidDocs are unavailable"
+                .. "Until then droid uses adb, emulator and avdmanager, and :DroidPreview, :DroidScreenshot and :DroidDocs are unavailable"
         )
         return
     end
@@ -148,7 +148,7 @@ local function check_android_cli()
         h.info(("%-10s -> %s"):format(cap, note))
     end
 
-    h.info "CLI-only commands available: :DroidScreenshot, :DroidLayout, :DroidDocs, :DroidCreate, :DroidSdk"
+    h.info "CLI-only commands available: :DroidPreview, :DroidScreenshot, :DroidLayout, :DroidDocs, :DroidCreate, :DroidSdk"
 
     -- :DroidLint, :DroidDeclaration, :DroidUsages, :DroidVersions and
     -- :DroidStudioOpen need Studio running with the project open.

@@ -1,0 +1,382 @@
+--- Render the Compose preview at the cursor to a picture with android-cli's
+--- `android preview render`, which needs neither a device nor Android Studio.
+
+local cli = require "droid.backends.android_cli"
+
+local M = {}
+
+-- The variant picked per module, for modules without a plain `debug` one.
+---@type table<string, string>
+local variants = {}
+
+---@type vim.SystemObj|nil
+local running = nil
+
+local string_end
+
+--- The `}` closing a string template, with `at` just past its `${`.
+---@param text string
+---@param at integer
+---@return integer
+local function template_end(text, at)
+    local depth = 1
+    while at <= #text do
+        local char = text:sub(at, at)
+        if char == '"' then
+            local triple = text:sub(at, at + 2) == '"""'
+            at = string_end(text, at + (triple and 3 or 1), triple) + 1
+        elseif char == "'" then
+            at = (text:find("'", at + (text:sub(at + 1, at + 1) == "\\" and 3 or 2), true) or #text) + 1
+        else
+            depth = depth + (char == "{" and 1 or char == "}" and -1 or 0)
+            if depth == 0 then
+                return at
+            end
+            at = at + 1
+        end
+    end
+    return #text
+end
+
+--- The last character of the string whose content starts at `at`. Templates
+--- are skipped, so a quote or brace inside one does not end the string.
+---@param text string
+---@param at integer
+---@param triple boolean
+---@return integer
+function string_end(text, at, triple)
+    while at <= #text do
+        local char = text:sub(at, at)
+        if char == "$" and text:sub(at + 1, at + 1) == "{" then
+            at = template_end(text, at + 2) + 1
+        elseif char == '"' and (not triple or text:sub(at, at + 2) == '"""') then
+            return triple and select(2, text:find('""""*', at)) or at
+        elseif char == "\n" and not triple then
+            return at - 1
+        else
+            at = at + (char == "\\" and not triple and 2 or 1)
+        end
+    end
+    return #text
+end
+
+--- Blank out comments and literals, so the braces and words left are code.
+--- Columns may shift, lines do not.
+---@param text string
+---@return string[]
+local function code_lines(text)
+    local out, pos = {}, 1
+    local function skip_to(stop)
+        out[#out + 1] = text:sub(pos, stop):gsub("[^\n]", " ")
+        pos = stop + 1
+    end
+    while pos <= #text do
+        local two, three = text:sub(pos, pos + 1), text:sub(pos, pos + 2)
+        local char = two:sub(1, 1)
+        if two == "//" then
+            skip_to((text:find("\n", pos, true) or #text + 1) - 1)
+        elseif two == "/*" then
+            -- Kotlin's block comments nest.
+            local depth, at = 1, pos + 2
+            while depth > 0 and at <= #text do
+                local mark = text:sub(at, at + 1)
+                depth = depth + (mark == "/*" and 1 or mark == "*/" and -1 or 0)
+                at = at + ((mark == "/*" or mark == "*/") and 2 or 1)
+            end
+            skip_to(at - 1)
+        elseif three == '"""' then
+            skip_to(string_end(text, pos + 3, true))
+        elseif char == '"' then
+            skip_to(string_end(text, pos + 1, false))
+        elseif char == "'" then
+            local at = pos + 1
+            while at <= #text and not text:sub(at, at):match "[\n']" do
+                at = at + (text:sub(at, at) == "\\" and 2 or 1)
+            end
+            skip_to(text:sub(at, at) == "\n" and at - 1 or math.min(at, #text))
+        else
+            local stop = (text:find("[/\"']", pos + 1) or #text + 1) - 1
+            out[#out + 1] = text:sub(pos, stop)
+            pos = stop + 1
+        end
+    end
+    return vim.split(table.concat(out), "\n", { plain = true })
+end
+
+--- The last line of the declaration that starts on line `first`.
+---@param lines string[] from code_lines
+---@param first integer
+---@return integer
+local function last_line(lines, first)
+    local depth = 0
+    for i = first, #lines do
+        for bracket in lines[i]:gmatch "[%(%){}]" do
+            depth = depth + ((bracket == "(" or bracket == "{") and 1 or -1)
+        end
+        local following = lines[i + 1] or ""
+        -- A declaration goes on after `=`, or when the next line continues it.
+        if depth <= 0 and not lines[i]:match "=%s*$" and not following:match "^%s*[{=:.]" then
+            return i
+        end
+    end
+    return #lines
+end
+
+--- The function whose annotations, signature or body cover a line.
+---@param text string Kotlin source
+---@param row integer 1-based
+---@param filename string names the class of top-level functions
+---@return { name: string, fqn: string, annotated: boolean }|nil `annotated` when
+---it carries an annotation besides @Composable, so it may be a preview
+function M._function_at(text, row, filename)
+    local lines = code_lines(text)
+    local srclines = vim.split(text, "\n", { plain = true })
+    local name, at, first
+    for i, line in ipairs(lines) do
+        name = line:match "%f[%w]fun%s+`?([^`(]-)`?%s*%("
+        if name then
+            first = i
+            -- Annotations sit right above, with no blank line or other code between.
+            while first > 1 and srclines[first - 1]:find "%S" and not lines[first - 1]:find "[{}]" do
+                if lines[first - 1]:find "%f[%w]fun%f[%W]" then
+                    break
+                end
+                first = first - 1
+            end
+            if first <= row and row <= last_line(lines, i) then
+                at = i
+                break
+            end
+        end
+    end
+    if not at then
+        return nil
+    end
+
+    local annotated = false
+    for i = first, at do
+        for annotation in lines[i]:gmatch "@([%w_.]+)" do
+            annotated = annotated or not annotation:match "%f[%w]Composable$"
+        end
+    end
+
+    -- vibekit: a class opening on the function's own line is not seen. Scan
+    -- by position instead of by line if unformatted sources matter.
+    local package, classes = nil, {}
+    for i = 1, at - 1 do
+        package = package or lines[i]:match "^%s*package%s+([%w_.`]+)"
+        local class = lines[i]:match "%f[%w]class%s+([%w_]+)"
+            or lines[i]:match "%f[%w]interface%s+([%w_]+)"
+            or lines[i]:match "%f[%w]object%s+([%w_]+)"
+            or lines[i]:match "%f[%w]companion%s+object%f[%W]" and "Companion"
+        if class and last_line(lines, i) >= at then
+            classes[#classes + 1] = class
+        end
+    end
+    if #classes == 0 then
+        local stem = vim.fs.basename(filename):gsub("%.kt$", ""):gsub("[^%w_]", "_")
+        classes[1] = text:match '@file:%s*JvmName%(%s*"([^"]+)"' or (stem:sub(1, 1):upper() .. stem:sub(2) .. "Kt")
+    end
+    local fqn = table.concat(classes, "$") .. "." .. name
+    if package then
+        fqn = package:gsub("`", "") .. "." .. fqn
+    end
+    return { name = name, fqn = fqn, annotated = annotated }
+end
+
+--- Read what `android preview render --format=json` printed.
+---@param stdout string
+---@return { images: string[], errors: string[], build_failed: boolean }|nil nil when it is not a render result
+function M._parse_result(stdout)
+    -- The CLI may add a notice about a new version around the JSON.
+    local ok, decoded = pcall(vim.json.decode, stdout:match "{.*}" or "", { luanil = { object = true, array = true } })
+    if not ok or type(decoded) ~= "table" or type(decoded.results) ~= "table" then
+        return nil
+    end
+    local result = { images = {}, errors = {}, build_failed = decoded.globalError ~= nil }
+    for _, item in ipairs(decoded.results) do
+        local failed = false
+        for _, issue in ipairs(item.issues or {}) do
+            if issue.severity == "ERROR" then
+                failed = true
+                -- An exception and the line that threw it say more than its message.
+                local trace = vim.split(issue.stackTrace or "", "\n")
+                local thrown = trace[1] ~= "" and vim.trim(trace[1] .. " " .. vim.trim(trace[2] or ""))
+                table.insert(result.errors, thrown or issue.message or "unknown error")
+            end
+        end
+        -- A preview that crashed may still come with a picture, a blank one.
+        if item.imagePath and not failed then
+            table.insert(result.images, item.imagePath)
+        end
+    end
+    return result
+end
+
+--- What a picture shows, from its file name: the function, the preview's own
+--- name and its number, without the hash in between.
+---@param path string
+---@return string
+local function label(path)
+    return (vim.fs.basename(path):gsub("%.png$", ""):gsub("_%x%x%x%x%x%x%x%x(_%d+)$", "%1"))
+end
+
+---@param images string[]
+local function open(images)
+    local function view(path)
+        if not path then
+            return
+        end
+        local _, err = vim.ui.open(path)
+        if err then
+            vim.notify(("Preview saved to %s, but it did not open: %s"):format(path, err), vim.log.levels.WARN)
+        end
+    end
+    if #images == 1 then
+        view(images[1])
+        return
+    end
+    vim.ui.select(images, { prompt = "Select preview to open:", format_item = label }, view)
+end
+
+---@class droid.PreviewTarget
+---@field file string the source file
+---@field name string
+---@field fqn string
+---@field module string directory of the module's build script
+
+local render
+
+--- Report a build that failed before rendering. A missing `debug` variant asks
+--- which one to use and renders again.
+---@param target droid.PreviewTarget
+---@param result vim.SystemCompleted
+local function build_failed(target, result)
+    local stderr = result.stderr or ""
+    local available = stderr:match "Available variants: ([^\r\n]+)"
+    if available then
+        -- Release variants cannot render: they have no preview tooling.
+        local choices = vim.tbl_filter(function(variant)
+            return not variant:match "[rR]elease$"
+        end, vim.split(vim.trim(available), ",%s*"))
+        local function use(variant)
+            if variant then
+                variants[target.module] = variant
+                render(target)
+            end
+        end
+        if #choices == 1 then
+            use(choices[1])
+        elseif #choices > 1 then
+            vim.ui.select(choices, { prompt = "Select variant to preview:" }, use)
+        end
+        if #choices > 0 then
+            return
+        end
+    end
+
+    -- stderr holds only the first errors. The log it names has them all.
+    local log = stderr:match "Build log: ([^\r\n]+)"
+    local output = log and vim.uv.fs_stat(log) and table.concat(vim.fn.readfile(log), "\n") or stderr
+    local root = vim.fs.root(target.file, { "settings.gradle.kts", "settings.gradle" }) or target.module
+    local hint = require("droid.build_errors").report(output, result.code, root)
+    if hint == "" then
+        local cause
+        for line in stderr:gmatch "[^\r\n]+" do
+            cause = line:match "^%s*> (.+)$" or cause
+        end
+        hint = (cause and ": " .. cause or "") .. (log and ". Full log: " .. log or "")
+    end
+    vim.notify(("Preview of %s: the build failed%s"):format(target.name, hint), vim.log.levels.ERROR)
+end
+
+--- Build the module and render `target`. A render still going is stopped, so
+--- the newest one wins.
+---@param target droid.PreviewTarget
+function render(target)
+    local args = { "preview", "render", "--daemon", "--format=json", "--fqn=" .. target.fqn }
+    -- A new folder each time, which Neovim deletes when it exits.
+    table.insert(args, "--output=" .. vim.fn.tempname())
+    if variants[target.module] then
+        table.insert(args, "@" .. variants[target.module])
+    end
+    if running then
+        running:kill "sigterm"
+    end
+    vim.notify(("Rendering %s..."):format(target.name), vim.log.levels.INFO)
+    local process
+    process = vim.system(cli.argv(args), {
+        text = true,
+        cwd = target.module,
+        env = require("droid.gradle").sdk_env(),
+    }, function(result)
+        vim.schedule(function()
+            if running ~= process then
+                return
+            end
+            running = nil
+            local parsed = M._parse_result(result.stdout or "")
+            if not parsed then
+                local message = vim.trim(result.stderr or "")
+                vim.notify(
+                    ("Preview failed: %s. `android update` gets the latest android-cli"):format(
+                        message ~= "" and message or "exit " .. result.code
+                    ),
+                    vim.log.levels.ERROR
+                )
+                return
+            end
+            if parsed.build_failed then
+                -- A failed build leaves nothing to show.
+                build_failed(target, result)
+                return
+            end
+            if #parsed.errors > 0 then
+                vim.notify(
+                    ("Preview of %s failed: %s"):format(target.name, table.concat(parsed.errors, "\n")),
+                    vim.log.levels.ERROR
+                )
+            end
+            if #parsed.images > 0 then
+                open(parsed.images)
+            elseif #parsed.errors == 0 then
+                vim.notify(("Preview of %s gave no picture"):format(target.name), vim.log.levels.ERROR)
+            end
+        end)
+    end)
+    running = process
+end
+
+--- Render the @Preview function at the cursor and open its picture.
+function M.at_cursor()
+    if not cli.is_available() then
+        vim.notify(
+            "DroidPreview requires android-cli (`android` not on PATH). See :checkhealth droid.",
+            vim.log.levels.ERROR
+        )
+        return
+    end
+    local file = vim.fs.normalize(vim.api.nvim_buf_get_name(0))
+    if vim.bo.buftype ~= "" or not file:match "%.kt$" then
+        vim.notify("Previews live in Kotlin files. This buffer is not one", vim.log.levels.WARN)
+        return
+    end
+    if vim.bo.modified or not vim.uv.fs_stat(file) then
+        vim.notify("Save the file first: the preview is built from disk", vim.log.levels.WARN)
+        return
+    end
+    local text = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
+    local found = M._function_at(text, vim.api.nvim_win_get_cursor(0)[1], file)
+    if not found or not found.annotated then
+        vim.notify("No @Preview function at the cursor", vim.log.levels.WARN)
+        return
+    end
+    local script = vim.fs.root(file, { "build.gradle.kts", "build.gradle" })
+    if not script then
+        vim.notify("No build.gradle(.kts) found above this file", vim.log.levels.ERROR)
+        return
+    end
+    render { file = file, name = found.name, fqn = found.fqn, module = script }
+end
+
+return M
