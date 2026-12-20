@@ -1,7 +1,7 @@
 ---
 title: Render a Compose preview from Neovim
 date: 2026-12-20
-status: draft
+status: approved
 ---
 
 # Render a Compose preview from Neovim: Design
