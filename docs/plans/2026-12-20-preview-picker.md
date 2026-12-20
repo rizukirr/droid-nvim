@@ -20,7 +20,7 @@
 - Modify: `README.md`
 - Modify: `tests/android_spec.lua`
 
-- [ ] Step 1: Save the patch below to a file outside the repository, exactly as it is, and apply it with `git apply <file>`. Extract it from this file with a command instead of retyping it.
+- [x] Step 1: Save the patch below to a file outside the repository, exactly as it is, and apply it with `git apply <file>`. Extract it from this file with a command instead of retyping it.
 
 ````diff
 diff --git a/README.md b/README.md
@@ -458,6 +458,6 @@ index 17a551a..55caf5b 100644
      assert(notified "DroidPreview requires android-cli", vim.inspect(notes))
 ````
 
-- [ ] Step 2: Run `stylua --check .`
-- [ ] Step 3: Run `nvim --headless -u NONE --cmd "set rtp+=." -l tests/android_spec.lua`
-- [ ] Step 4: Commit those four files with the message `List the module's previews when :DroidPreview is not in one`
+- [x] Step 2: Run `stylua --check .`
+- [x] Step 3: Run `nvim --headless -u NONE --cmd "set rtp+=." -l tests/android_spec.lua`
+- [x] Step 4: Commit those four files with the message `List the module's previews when :DroidPreview is not in one`
