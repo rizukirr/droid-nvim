@@ -686,7 +686,8 @@ check("the function at the cursor is found with the class it compiles into", fun
 end)
 
 -- A fake `android` logs its arguments and folder, and answers with
--- FAKE_PREVIEW_OUT on stdout and FAKE_PREVIEW_ERR on stderr.
+-- FAKE_PREVIEW_OUT on stdout, or FAKE_PREVIEW_LIST for `preview list`, and
+-- FAKE_PREVIEW_ERR on stderr.
 local preview_project = vim.fs.joinpath(root, "preview")
 local preview_file = vim.fs.joinpath(preview_project, "app/src/main/kotlin/Home.kt")
 write(vim.fs.joinpath(preview_project, "settings.gradle.kts"), { "" })
@@ -699,14 +700,15 @@ write(fake_android, {
     'echo "$PWD $*" >> "' .. preview_log .. '"',
     'printf "%s" "$FAKE_PREVIEW_ERR" >&2',
     'case "$*" in',
+    '"preview list"*) if [ -n "$FAKE_PREVIEW_LIST" ]; then printf "%s" "$FAKE_PREVIEW_LIST"; exit 0; fi ;;',
     '*@demoDebug) printf "%s" "$FAKE_PREVIEW_OK"; exit 0 ;;',
     "esac",
     'printf "%s" "$FAKE_PREVIEW_OUT"; exit "${FAKE_PREVIEW_EXIT:-0}"',
 }, true)
 
 -- Runs :DroidPreview on the fixture and waits for `count` notifications or
--- opened pictures after the "Rendering" one.
-local function run_preview(env, count)
+-- opened pictures after the first one, which says what it is doing.
+local function run_preview(env, count, row, file)
     local cli = require "droid.backends.android_cli"
     local argv, available, ui_open = cli.argv, cli.is_available, vim.ui.open
     cli.argv = function(args)
@@ -719,13 +721,13 @@ local function run_preview(env, count)
     vim.ui.open = function(path)
         table.insert(opened, path)
     end
-    for _, key in ipairs { "OUT", "ERR", "OK", "EXIT" } do
+    for _, key in ipairs { "OUT", "LIST", "ERR", "OK", "EXIT" } do
         vim.env["FAKE_PREVIEW_" .. key] = env[key]
     end
     notes, selects = {}, {}
     vim.fn.delete(preview_log)
-    vim.cmd.edit(preview_file)
-    vim.api.nvim_win_set_cursor(0, { 5, 0 })
+    vim.cmd.edit(file or preview_file)
+    vim.api.nvim_win_set_cursor(0, { row or 5, 0 })
     vim.cmd "DroidPreview"
     vim.wait(5000, function()
         return #opened + #notes - 1 >= count
@@ -779,6 +781,40 @@ check(":DroidPreview says why there is no picture", function()
     assert(notified "not a valid command" and notified "android update", vim.inspect(notes))
 end)
 
+check(":DroidPreview lists the module's previews when the cursor is not in one", function()
+    local listed = vim.json.encode {
+        success = true,
+        previews = {
+            { methodFqn = "com.x.HomeKt.HomePreview", name = "Big" },
+            { methodFqn = "com.x.HomeKt.HomePreview", name = "Light" },
+            { methodFqn = "com.x.Outer$Inner.Deep" },
+        },
+    }
+    local env = { LIST = "A new version is available\n" .. listed, OUT = rendered "/out/Deep_0.png" }
+    answers["Select preview to render:"] = "com.x.Outer$Inner.Deep"
+    local script = vim.fs.joinpath(preview_project, "app/build.gradle.kts")
+    for _, file in ipairs { preview_file, script } do
+        local opened, calls = run_preview(env, 2, 1, file)
+        assert(vim.deep_equal(opened, { "/out/Deep_0.png" }), vim.inspect { opened, notes })
+        assert(vim.deep_equal(selects[1].items, { "com.x.HomeKt.HomePreview", "com.x.Outer$Inner.Deep" }))
+        assert(#calls == 2 and calls[1]:find("/app preview list ", 1, true), vim.inspect(calls))
+        assert(calls[2]:find("--fqn=com.x.Outer$Inner.Deep ", 1, true), calls[2])
+    end
+
+    -- An annotated function that turns out not to be a preview.
+    local issue = { severity = "ERROR", message = "No @Preview annotations found on method 'com.x.HomeKt.HomePreview'" }
+    answers["Select preview to render:"] = nil
+    env.OUT = vim.json.encode { success = false, results = { { issues = { issue } } } }
+    run_preview(env, 1)
+    vim.wait(5000, function()
+        return #selects > 0
+    end)
+    assert(#selects == 1 and #vim.fn.readfile(preview_log) == 2 and not notified "failed", vim.inspect(notes))
+
+    local _, empty = run_preview({ LIST = vim.json.encode { success = true, previews = {} } }, 1, 1)
+    assert(#empty == 1 and #selects == 0 and notified "No @Preview functions in app", vim.inspect(notes))
+end)
+
 check(":DroidPreview asks for a variant when there is no debug one, then remembers it", function()
     local env = {
         OUT = vim.json.encode { success = false, globalError = "exit code 1", results = {} },
@@ -794,7 +830,7 @@ check(":DroidPreview asks for a variant when there is no debug one, then remembe
     assert(#opened == 1 and #calls == 1 and #selects == 0, vim.inspect { calls, selects })
 end)
 
-check(":DroidPreview does not build without a saved preview at the cursor", function()
+check(":DroidPreview does not build without a saved file in a module", function()
     local cli = require "droid.backends.android_cli"
     local available = cli.is_available
     cli.is_available = function()
@@ -802,14 +838,17 @@ check(":DroidPreview does not build without a saved preview at the cursor", func
     end
     vim.fn.delete(preview_log)
     vim.cmd.edit(preview_file)
-    vim.api.nvim_win_set_cursor(0, { 1, 0 })
     notes = {}
-    vim.cmd "DroidPreview"
-    assert(notified "No @Preview function at the cursor", vim.inspect(notes))
     vim.api.nvim_buf_set_lines(0, -1, -1, false, { "// edit" })
     vim.cmd "DroidPreview"
     assert(notified "Save the file first", vim.inspect(notes))
     vim.cmd "edit!"
+    vim.cmd "enew"
+    vim.cmd "DroidPreview"
+    assert(notified "Open a file of the module", vim.inspect(notes))
+    vim.cmd.edit(vim.fs.joinpath(preview_project, "settings.gradle.kts"))
+    vim.cmd "DroidPreview"
+    assert(notified "No build.gradle(.kts) found", vim.inspect(notes))
     cli.is_available = available
     vim.cmd "DroidPreview"
     assert(notified "DroidPreview requires android-cli", vim.inspect(notes))
