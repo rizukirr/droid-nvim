@@ -21,7 +21,7 @@
 - Modify: `README.md`
 - Modify: `tests/android_spec.lua`
 
-- [ ] Step 1: Save the patch below to a file outside the repository, exactly as it is, and apply it with `git apply <file>`. Extract it from this file with a command instead of retyping it.
+- [x] Step 1: Save the patch below to a file outside the repository, exactly as it is, and apply it with `git apply <file>`. Extract it from this file with a command instead of retyping it.
 
 ````diff
 diff --color -ruN base/lua/droid/commands.lua repo/lua/droid/commands.lua
@@ -612,6 +612,6 @@ diff --color -ruN base/tests/android_spec.lua repo/tests/android_spec.lua
 +end)
 ````
 
-- [ ] Step 2: Run `stylua --check .`
-- [ ] Step 3: Run `nvim --headless -u NONE --cmd "set rtp+=." -l tests/android_spec.lua`
-- [ ] Step 4: Commit those five files with the message `Render the Compose preview under the cursor with :DroidPreview`
+- [x] Step 2: Run `stylua --check .`
+- [x] Step 3: Run `nvim --headless -u NONE --cmd "set rtp+=." -l tests/android_spec.lua`
+- [x] Step 4: Commit those five files with the message `Render the Compose preview under the cursor with :DroidPreview`
