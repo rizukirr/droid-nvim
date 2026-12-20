@@ -12,6 +12,54 @@ local variants = {}
 ---@type vim.SystemObj|nil
 local running = nil
 
+local string_end
+
+--- The `}` closing a string template, with `at` just past its `${`.
+---@param text string
+---@param at integer
+---@return integer
+local function template_end(text, at)
+    local depth = 1
+    while at <= #text do
+        local char = text:sub(at, at)
+        if char == '"' then
+            local triple = text:sub(at, at + 2) == '"""'
+            at = string_end(text, at + (triple and 3 or 1), triple) + 1
+        elseif char == "'" then
+            at = (text:find("'", at + (text:sub(at + 1, at + 1) == "\\" and 3 or 2), true) or #text) + 1
+        else
+            depth = depth + (char == "{" and 1 or char == "}" and -1 or 0)
+            if depth == 0 then
+                return at
+            end
+            at = at + 1
+        end
+    end
+    return #text
+end
+
+--- The last character of the string whose content starts at `at`. Templates
+--- are skipped, so a quote or brace inside one does not end the string.
+---@param text string
+---@param at integer
+---@param triple boolean
+---@return integer
+function string_end(text, at, triple)
+    while at <= #text do
+        local char = text:sub(at, at)
+        if char == "$" and text:sub(at + 1, at + 1) == "{" then
+            at = template_end(text, at + 2) + 1
+        elseif char == '"' and (not triple or text:sub(at, at + 2) == '"""') then
+            return triple and select(2, text:find('""""*', at)) or at
+        elseif char == "\n" and not triple then
+            return at - 1
+        else
+            at = at + (char == "\\" and not triple and 2 or 1)
+        end
+    end
+    return #text
+end
+
 --- Blank out comments and literals, so the braces and words left are code.
 --- Columns may shift, lines do not.
 ---@param text string
@@ -37,11 +85,12 @@ local function code_lines(text)
             end
             skip_to(at - 1)
         elseif three == '"""' then
-            local _, stop = text:find('""""*', pos + 3)
-            skip_to(stop or #text)
-        elseif char == '"' or char == "'" then
+            skip_to(string_end(text, pos + 3, true))
+        elseif char == '"' then
+            skip_to(string_end(text, pos + 1, false))
+        elseif char == "'" then
             local at = pos + 1
-            while at <= #text and not text:sub(at, at):match("[\n" .. char .. "]") do
+            while at <= #text and not text:sub(at, at):match "[\n']" do
                 at = at + (text:sub(at, at) == "\\" and 2 or 1)
             end
             skip_to(text:sub(at, at) == "\n" and at - 1 or math.min(at, #text))
@@ -81,13 +130,14 @@ end
 ---it carries an annotation besides @Composable, so it may be a preview
 function M._function_at(text, row, filename)
     local lines = code_lines(text)
+    local srclines = vim.split(text, "\n", { plain = true })
     local name, at, first
     for i, line in ipairs(lines) do
         name = line:match "%f[%w]fun%s+`?([^`(]-)`?%s*%("
         if name then
             first = i
             -- Annotations sit right above, with no blank line or other code between.
-            while first > 1 and lines[first - 1]:find "%S" and not lines[first - 1]:find "[{}]" do
+            while first > 1 and srclines[first - 1]:find "%S" and not lines[first - 1]:find "[{}]" do
                 if lines[first - 1]:find "%f[%w]fun%f[%W]" then
                     break
                 end

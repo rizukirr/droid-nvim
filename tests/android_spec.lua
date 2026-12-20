@@ -648,6 +648,19 @@ check("the function at the cursor is found with the class it compiles into", fun
         "        @Composable", -- 25
         '        fun Deep() { Text("""a "quoted" }""") }',
         "    }",
+        "}", -- 28
+        "",
+        "@Preview",
+        "// a { comment",
+        "/* another */",
+        "@Composable", -- 33
+        "fun Commented() {}",
+        "",
+        "@Preview",
+        "@Composable",
+        "fun Template() {", -- 38
+        '    Text("${f("}")} {")',
+        '    Text("""${f("}")} {""")',
         "}",
     }
     local function at(row, name)
@@ -662,6 +675,12 @@ check("the function at the cursor is found with the class it compiles into", fun
     end
     assert(at(20) == "com.x.ui.Home_screenKt.Short preview", at(20))
     assert(at(25) == "com.x.ui.Outer$Inner.Deep preview", at(25))
+    for _, row in ipairs { 30, 31, 32 } do
+        assert(at(row) == "com.x.ui.Home_screenKt.Commented preview", row .. " " .. at(row))
+    end
+    for _, row in ipairs { 39, 40, 41 } do
+        assert(at(row) == "com.x.ui.Home_screenKt.Template preview", row .. " " .. at(row))
+    end
     table.insert(source, 1, '@file:JvmName("Screens")')
     assert(at(14) == "com.x.ui.Screens.HomePreview preview", at(14))
 end)
