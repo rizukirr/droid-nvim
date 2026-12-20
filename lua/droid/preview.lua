@@ -1,5 +1,5 @@
---- Render the Compose preview at the cursor to a picture with android-cli's
---- `android preview render`, which needs neither a device nor Android Studio.
+--- Render a Compose preview to a picture with android-cli's `android preview`,
+--- which needs neither a device nor Android Studio.
 
 local cli = require "droid.backends.android_cli"
 
@@ -184,33 +184,30 @@ function M._function_at(text, row, filename)
     return { name = name, fqn = fqn, annotated = annotated }
 end
 
---- Read what `android preview render --format=json` printed.
----@param stdout string
----@return { images: string[], errors: string[], build_failed: boolean }|nil nil when it is not a render result
-function M._parse_result(stdout)
-    -- The CLI may add a notice about a new version around the JSON.
-    local ok, decoded = pcall(vim.json.decode, stdout:match "{.*}" or "", { luanil = { object = true, array = true } })
-    if not ok or type(decoded) ~= "table" or type(decoded.results) ~= "table" then
-        return nil
-    end
-    local result = { images = {}, errors = {}, build_failed = decoded.globalError ~= nil }
-    for _, item in ipairs(decoded.results) do
+--- Split a render's results into the pictures worth opening and the errors.
+---@param results table[]
+---@return { images: string[], errors: string[], not_preview: boolean }
+local function read_results(results)
+    local read = { images = {}, errors = {}, not_preview = false }
+    for _, item in ipairs(results) do
         local failed = false
         for _, issue in ipairs(item.issues or {}) do
             if issue.severity == "ERROR" then
                 failed = true
+                read.not_preview = read.not_preview
+                    or vim.startswith(issue.message or "", "No @Preview annotations found")
                 -- An exception and the line that threw it say more than its message.
                 local trace = vim.split(issue.stackTrace or "", "\n")
                 local thrown = trace[1] ~= "" and vim.trim(trace[1] .. " " .. vim.trim(trace[2] or ""))
-                table.insert(result.errors, thrown or issue.message or "unknown error")
+                table.insert(read.errors, thrown or issue.message or "unknown error")
             end
         end
         -- A preview that crashed may still come with a picture, a blank one.
         if item.imagePath and not failed then
-            table.insert(result.images, item.imagePath)
+            table.insert(read.images, item.imagePath)
         end
     end
-    return result
+    return read
 end
 
 --- What a picture shows, from its file name: the function, the preview's own
@@ -241,17 +238,16 @@ end
 
 ---@class droid.PreviewTarget
 ---@field file string the source file
----@field name string
----@field fqn string
+---@field name string what messages call it: the function, or the module when listing
+---@field fqn string|nil the function's compiled name, nil when listing
 ---@field module string directory of the module's build script
 
-local render
-
---- Report a build that failed before rendering. A missing `debug` variant asks
---- which one to use and renders again.
+--- Report a build that failed. A missing `debug` variant asks which one to use
+--- and tries again.
 ---@param target droid.PreviewTarget
 ---@param result vim.SystemCompleted
-local function build_failed(target, result)
+---@param again fun(target: droid.PreviewTarget)
+local function build_failed(target, result, again)
     local stderr = result.stderr or ""
     local available = stderr:match "Available variants: ([^\r\n]+)"
     if available then
@@ -262,7 +258,7 @@ local function build_failed(target, result)
         local function use(variant)
             if variant then
                 variants[target.module] = variant
-                render(target)
+                again(target)
             end
         end
         if #choices == 1 then
@@ -290,22 +286,22 @@ local function build_failed(target, result)
     vim.notify(("Preview of %s: the build failed%s"):format(target.name, hint), vim.log.levels.ERROR)
 end
 
---- Build the module and render `target`. A render still going is stopped, so
---- the newest one wins.
+--- Build the module and run an `android preview` subcommand on it. One still
+--- going is stopped, so the newest one wins.
 ---@param target droid.PreviewTarget
-function render(target)
-    local args = { "preview", "render", "--daemon", "--format=json", "--fqn=" .. target.fqn }
-    -- A new folder each time, which Neovim deletes when it exits.
-    table.insert(args, "--output=" .. vim.fn.tempname())
+---@param args string[]
+---@param again fun(target: droid.PreviewTarget) starts over once a variant is picked
+---@param done fun(output: table) gets the decoded JSON of a build that worked
+local function run(target, args, again, done)
+    local argv = vim.list_extend({ "preview" }, args)
     if variants[target.module] then
-        table.insert(args, "@" .. variants[target.module])
+        table.insert(argv, "@" .. variants[target.module])
     end
     if running then
         running:kill "sigterm"
     end
-    vim.notify(("Rendering %s..."):format(target.name), vim.log.levels.INFO)
     local process
-    process = vim.system(cli.argv(args), {
+    process = vim.system(cli.argv(argv), {
         text = true,
         cwd = target.module,
         env = require("droid.gradle").sdk_env(),
@@ -315,8 +311,10 @@ function render(target)
                 return
             end
             running = nil
-            local parsed = M._parse_result(result.stdout or "")
-            if not parsed then
+            -- The CLI may add a notice about a new version around the JSON.
+            local json = (result.stdout or ""):match "{.*}" or ""
+            local ok, output = pcall(vim.json.decode, json, { luanil = { object = true, array = true } })
+            if not ok or type(output) ~= "table" or not (output.results or output.previews) then
                 local message = vim.trim(result.stderr or "")
                 vim.notify(
                     ("Preview failed: %s. `android update` gets the latest android-cli"):format(
@@ -324,30 +322,84 @@ function render(target)
                     ),
                     vim.log.levels.ERROR
                 )
-                return
-            end
-            if parsed.build_failed then
+            elseif output.globalError then
                 -- A failed build leaves nothing to show.
-                build_failed(target, result)
-                return
-            end
-            if #parsed.errors > 0 then
-                vim.notify(
-                    ("Preview of %s failed: %s"):format(target.name, table.concat(parsed.errors, "\n")),
-                    vim.log.levels.ERROR
-                )
-            end
-            if #parsed.images > 0 then
-                open(parsed.images)
-            elseif #parsed.errors == 0 then
-                vim.notify(("Preview of %s gave no picture"):format(target.name), vim.log.levels.ERROR)
+                build_failed(target, result, again)
+            else
+                done(output)
             end
         end)
     end)
     running = process
 end
 
---- Render the @Preview function at the cursor and open its picture.
+local pick
+
+---@param target droid.PreviewTarget
+local function render(target)
+    vim.notify(("Rendering %s..."):format(target.name), vim.log.levels.INFO)
+    -- A new folder each time, which Neovim deletes when it exits.
+    local folder = "--output=" .. vim.fn.tempname()
+    local args = { "render", "--daemon", "--format=json", "--fqn=" .. target.fqn, folder }
+    run(target, args, render, function(output)
+        local read = read_results(output.results or {})
+        if read.not_preview then
+            -- Annotated with something else, such as @OptIn.
+            pick(target.file, target.module)
+            return
+        end
+        if #read.errors > 0 then
+            vim.notify(
+                ("Preview of %s failed: %s"):format(target.name, table.concat(read.errors, "\n")),
+                vim.log.levels.ERROR
+            )
+        end
+        if #read.images > 0 then
+            open(read.images)
+        elseif #read.errors == 0 then
+            vim.notify(("Preview of %s gave no picture"):format(target.name), vim.log.levels.ERROR)
+        end
+    end)
+end
+
+--- Ask which of the module's previews to render.
+---@param file string
+---@param module string
+function pick(file, module)
+    local name = vim.fs.basename(module)
+    vim.notify(("Looking for previews in %s..."):format(name), vim.log.levels.INFO)
+    local function list(target)
+        run(target, { "list", "--format=json" }, list, function(output)
+            -- A function is listed once per picture it gives.
+            local fqns, seen = {}, {}
+            for _, preview in ipairs(output.previews or {}) do
+                local fqn = preview.methodFqn
+                if fqn and not seen[fqn] then
+                    seen[fqn] = true
+                    table.insert(fqns, fqn)
+                end
+            end
+            if #fqns == 0 then
+                vim.notify(("No @Preview functions in %s"):format(name), vim.log.levels.WARN)
+                return
+            end
+            vim.ui.select(fqns, {
+                prompt = "Select preview to render:",
+                format_item = function(fqn)
+                    return (fqn:gsub("^(.*)%.(.-)$", "%2 (%1)"))
+                end,
+            }, function(fqn)
+                if fqn then
+                    render { file = file, name = fqn:match "[^.]+$", fqn = fqn, module = module }
+                end
+            end)
+        end)
+    end
+    list { file = file, name = name, module = module }
+end
+
+--- Render the @Preview function at the cursor and open its picture. Anywhere
+--- else in a module, ask which of its previews to render.
 function M.at_cursor()
     if not cli.is_available() then
         vim.notify(
@@ -357,26 +409,29 @@ function M.at_cursor()
         return
     end
     local file = vim.fs.normalize(vim.api.nvim_buf_get_name(0))
-    if vim.bo.buftype ~= "" or not file:match "%.kt$" then
-        vim.notify("Previews live in Kotlin files. This buffer is not one", vim.log.levels.WARN)
+    if vim.bo.buftype ~= "" or file == "" then
+        vim.notify("Open a file of the module to preview first", vim.log.levels.WARN)
         return
     end
     if vim.bo.modified or not vim.uv.fs_stat(file) then
         vim.notify("Save the file first: the preview is built from disk", vim.log.levels.WARN)
         return
     end
-    local text = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
-    local found = M._function_at(text, vim.api.nvim_win_get_cursor(0)[1], file)
-    if not found or not found.annotated then
-        vim.notify("No @Preview function at the cursor", vim.log.levels.WARN)
-        return
-    end
-    local script = vim.fs.root(file, { "build.gradle.kts", "build.gradle" })
-    if not script then
+    local module = vim.fs.root(file, { "build.gradle.kts", "build.gradle" })
+    if not module then
         vim.notify("No build.gradle(.kts) found above this file", vim.log.levels.ERROR)
         return
     end
-    render { file = file, name = found.name, fqn = found.fqn, module = script }
+    local found
+    if file:match "%.kt$" then
+        local text = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
+        found = M._function_at(text, vim.api.nvim_win_get_cursor(0)[1], file)
+    end
+    if found and found.annotated then
+        render { file = file, name = found.name, fqn = found.fqn, module = module }
+    else
+        pick(file, module)
+    end
 end
 
 return M

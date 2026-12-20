@@ -455,7 +455,7 @@ These commands require the [`android` CLI](https://developer.android.com/tools/a
 
 | Command | Description |
 | --- | --- |
-| `:DroidPreview` | Render the Compose `@Preview` function under the cursor and open the picture with the OS default viewer. Needs no device and no Android Studio |
+| `:DroidPreview` | Render the Compose `@Preview` function under the cursor and open the picture with the OS default viewer. Anywhere else in a module, pick one of its previews from a list. Needs no device and no Android Studio |
 | `:DroidScreenshot [path]` | Capture device screen; opens the PNG with the OS default viewer |
 | `:DroidScreenshot! [path]` | Capture with `--annotate` (labels UI elements `#1`, `#2`, …) |
 | `:DroidLayout` | Show the UI tree of the screen a device is showing, as JSON: text, resource IDs, content descriptions and bounds. Run it again to refresh |
@@ -467,7 +467,7 @@ These commands require the [`android` CLI](https://developer.android.com/tools/a
 | `:DroidSdk update [package]` | Update one package, or all of them |
 | `:DroidSdk remove [package]` | Remove an SDK package. Without a package, pick one and confirm |
 
-`:DroidPreview` builds the module first, so save the file before you run it. The cursor can be on the function's annotations, its signature or its body. Custom preview annotations such as `@PreviewLightDark` work too, and when a function gives more than one picture, droid asks which to open. A module without a `debug` variant, such as one with product flavors, asks for the variant the first time. Build errors go to the quickfix list. After the first render, the CLI keeps a renderer running in the background so the next ones are fast. It exits after 10 minutes without use, or run `android preview release` to stop it.
+`:DroidPreview` builds the module first, so save the file before you run it. The cursor can be on the function's annotations, its signature or its body. Anywhere else, including files that are not Kotlin, droid lists the previews of the module the file belongs to and renders the one you pick. Custom preview annotations such as `@PreviewLightDark` work too, and when a function gives more than one picture, droid asks which to open. A module without a `debug` variant, such as one with product flavors, asks for the variant the first time. Build errors go to the quickfix list. After the first render, the CLI keeps a renderer running in the background so the next ones are fast. It exits after 10 minutes without use, or run `android preview release` to stop it.
 
 When `android_cli` is active (default `"auto"` + `android` on PATH), the emulator commands (`:DroidEmulator`, `:DroidEmulatorStop`) route through `android emulator …`, and `:DroidRun` uses `android run --apks=…` (install + launch fused into a single call) instead of `gradle install<Variant>` + `am start`.
 
