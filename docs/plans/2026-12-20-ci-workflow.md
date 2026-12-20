@@ -18,7 +18,7 @@
 **Files:**
 - Create: `.github/workflows/ci.yml`
 
-- [ ] Step 1: Create `.github/workflows/ci.yml` with exactly this content:
+- [x] Step 1: Create `.github/workflows/ci.yml` with exactly this content:
 
 ```yaml
 name: CI
@@ -71,5 +71,5 @@ jobs:
         run: stylua --check .
 ```
 
-- [ ] Step 2: Run `/tmp/droidci.a1ke/al/actionlint .github/workflows/ci.yml`
-- [ ] Step 3: Commit that file alone with the message `ci: run the specs and stylua on pull requests and main`
+- [x] Step 2: Run `/tmp/droidci.a1ke/al/actionlint .github/workflows/ci.yml`
+- [x] Step 3: Commit that file alone with the message `ci: run the specs and stylua on pull requests and main`
