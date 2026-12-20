@@ -267,6 +267,10 @@ function M.setup_commands()
         end)
     end, { nargs = "?", complete = "file", bang = true })
 
+    vim.api.nvim_create_user_command("DroidPreview", function()
+        require("droid.preview").at_cursor()
+    end, { desc = "Render the Compose preview at the cursor and open the picture" })
+
     -- Android Studio features, through android-cli. Studio must be running
     -- with the project open.
     local studio = require "droid.studio"
