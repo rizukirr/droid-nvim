@@ -426,6 +426,26 @@ local function draw_pane()
     end
 end
 
+local draw_queued = false
+
+--- Draw the picture again from scratch once Neovim has redrawn. A resize or a
+--- tab change makes Neovim clear the screen, and the terminal drops pictures
+--- with it, so moving the old one is not enough.
+local function redraw_pane()
+    if draw_queued then
+        return
+    end
+    draw_queued = true
+    vim.schedule(function()
+        draw_queued = false
+        if pane then
+            hide_picture()
+            vim.cmd.redraw()
+            draw_pane()
+        end
+    end)
+end
+
 local function stop_spinner()
     if pane and pane.timer then
         pane.timer:stop()
@@ -474,7 +494,10 @@ local function pane_loading(target)
         end
         local group = vim.api.nvim_create_augroup("droid_preview_pane", { clear = true })
         pane = { win = win, buf = buf, tab = vim.api.nvim_get_current_tabpage(), group = group, text = {}, frame = 1 }
-        vim.api.nvim_create_autocmd({ "WinResized", "VimResized", "TabEnter" }, { group = group, callback = draw_pane })
+        vim.api.nvim_create_autocmd(
+            { "WinResized", "VimResized", "TabEnter" },
+            { group = group, callback = redraw_pane }
+        )
         vim.api.nvim_create_autocmd("TabLeave", { group = group, callback = hide_picture })
         vim.api.nvim_create_autocmd("WinClosed", { group = group, pattern = tostring(win), callback = close_pane })
         vim.api.nvim_create_autocmd("BufWritePost", {

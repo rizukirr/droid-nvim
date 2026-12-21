@@ -852,15 +852,20 @@ check(":DroidPreview opens a pane on the right that shows the render, then rende
 
     -- Headless Neovim has no screen to fire WinResized, so the test does.
     vim.api.nvim_win_set_width(pane, 30)
+    -- The picture is sent again in full once Neovim has redrawn, because the
+    -- terminal drops it when Neovim clears the screen. Both events give one.
     vim.api.nvim_exec_autocmds("WinResized", {})
+    vim.api.nvim_exec_autocmds("VimResized", {})
+    vim.wait(1000, function()
+        return #calls >= 3
+    end)
     info = vim.fn.getwininfo(pane)[1]
-    local moved = calls[2] and calls[2][3] or {}
-    assert(calls[2] and calls[2][2] == 7, vim.inspect(calls))
+    local moved = calls[3] and calls[3][3] or {}
+    assert(#calls == 3 and vim.deep_equal(calls[2], { "del", 7 }) and calls[3][2] == 24, vim.inspect(calls))
     assert(
         moved.width <= 30 and moved.col == info.wincol + math.floor((30 - moved.width) / 2),
         vim.inspect { moved, info }
     )
-    calls[2] = nil
 
     -- Saving a file of the module renders the same preview again. The old
     -- picture stays until the new one is ready.
