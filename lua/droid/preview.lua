@@ -232,6 +232,9 @@ local function png_size(data)
     return u32(17), u32(21)
 end
 
+-- The terminal's answer to the kitty graphics query, for the vim.ui.img asked.
+local supported = { img = nil, answer = false }
+
 --- Whether pictures can be drawn inside Neovim: 0.13's vim.ui.img, in a
 --- terminal that answers the kitty graphics query.
 ---@return boolean
@@ -242,7 +245,14 @@ local function draws_images()
     local ok, img = pcall(function()
         return vim.ui.img
     end)
-    return ok and type(img) == "table" and img._supported() == true
+    if not ok or type(img) ~= "table" then
+        return false
+    end
+    -- A terminal that never answers costs a second per query, so ask once.
+    if supported.img ~= img then
+        supported.img, supported.answer = img, img._supported() == true
+    end
+    return supported.answer
 end
 
 --- The size in cells of a picture fitted inside max_w by max_h cells.
@@ -339,6 +349,7 @@ local spinner = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇",
 ---@field px_w integer|nil
 ---@field px_h integer|nil
 ---@field img integer|nil
+---@field placed table|nil where the picture was last put
 
 ---@type droid.PreviewPane|nil
 local pane
@@ -419,31 +430,36 @@ local function draw_pane()
         height = height,
         zindex = 50,
     }
+    if pane.img and vim.deep_equal(opts, pane.placed) then
+        return
+    end
     if pane.img then
         vim.ui.img.set(pane.img, opts)
     else
         pane.img = vim.ui.img.set(pane.data, opts)
     end
+    pane.placed = opts
 end
 
-local draw_queued = false
+local settle = 0
 
---- Draw the picture again from scratch once Neovim has redrawn. A resize or a
---- tab change makes Neovim clear the screen, and the terminal drops pictures
---- with it, so moving the old one is not enough.
+--- Send the picture again in full once the screen settles. Resizing Neovim
+--- clears the screen and the terminal drops pictures with it, and a
+--- multiplexer such as tmux or herdr may redraw its own screen a moment later
+--- and drop it again. The wait also turns a drag into one send, as each one
+--- carries the whole image.
 local function redraw_pane()
-    if draw_queued then
-        return
-    end
-    draw_queued = true
-    vim.schedule(function()
-        draw_queued = false
-        if pane then
+    settle = settle + 1
+    local this = settle
+    -- vibekit: 150 ms covers a multiplexer's redraw in practice. A slower one
+    -- needs a longer wait.
+    vim.defer_fn(function()
+        if this == settle and pane then
             hide_picture()
             vim.cmd.redraw()
             draw_pane()
         end
-    end)
+    end, 150)
 end
 
 local function stop_spinner()
@@ -494,10 +510,10 @@ local function pane_loading(target)
         end
         local group = vim.api.nvim_create_augroup("droid_preview_pane", { clear = true })
         pane = { win = win, buf = buf, tab = vim.api.nvim_get_current_tabpage(), group = group, text = {}, frame = 1 }
-        vim.api.nvim_create_autocmd(
-            { "WinResized", "VimResized", "TabEnter" },
-            { group = group, callback = redraw_pane }
-        )
+        vim.api.nvim_create_autocmd({ "VimResized", "TabEnter" }, { group = group, callback = redraw_pane })
+        -- Resizing windows inside Neovim leaves the screen alone, so the picture
+        -- only moves, without sending it again.
+        vim.api.nvim_create_autocmd("WinResized", { group = group, callback = draw_pane })
         vim.api.nvim_create_autocmd("TabLeave", { group = group, callback = hide_picture })
         vim.api.nvim_create_autocmd("WinClosed", { group = group, pattern = tostring(win), callback = close_pane })
         vim.api.nvim_create_autocmd("BufWritePost", {
