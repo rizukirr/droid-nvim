@@ -755,6 +755,51 @@ check(":DroidPreview renders the function at the cursor in its module and opens 
     assert(vim.deep_equal(opened, { "/out/HomePreview_Big_f428f5e1_0.png" }), vim.inspect { opened, notes })
 end)
 
+check(":DroidPreview draws the picture in a float when the terminal can", function()
+    -- A PNG header is all the float reads: 400x200 pixels.
+    local png = vim.fs.joinpath(root, "Wide_0.png")
+    local fd = assert(io.open(png, "wb"))
+    fd:write "\137PNG\r\n\26\n\0\0\0\13IHDR\0\0\1\144\0\0\0\200"
+    fd:close()
+    local real, calls = vim.ui.img, {}
+    vim.ui.img = {
+        _supported = function()
+            return true
+        end,
+        set = function(data, opts)
+            table.insert(calls, { "set", #data, opts })
+            return 7
+        end,
+        del = function(id)
+            table.insert(calls, { "del", id })
+        end,
+    }
+    local opened = run_preview({ OUT = rendered(png) }, 0)
+    vim.wait(5000, function()
+        return #calls > 0
+    end)
+    local win = vim.api.nvim_get_current_win()
+    local float = vim.api.nvim_win_get_config(win)
+    local placed = calls[1] and calls[1][3] or {}
+    local pos = vim.fn.win_screenpos(win)
+    assert(#opened == 0 and float.relative == "editor", vim.inspect { opened, notes, float })
+    assert(vim.inspect(float.title):find("Wide_0", 1, true), vim.inspect(float.title))
+    assert(placed.row == pos[1] + 1 and placed.col == pos[2] + 1, vim.inspect { placed, pos })
+    assert(placed.width == float.width and placed.height == float.height, vim.inspect { placed, float })
+    -- A 2:1 picture in cells twice as tall as wide is four times as wide.
+    assert(math.abs(placed.width - 4 * placed.height) <= 2, vim.inspect(placed))
+    vim.api.nvim_feedkeys("q", "x", false)
+    assert(not vim.api.nvim_win_is_valid(win), "float still open")
+    assert(vim.deep_equal(calls[2], { "del", 7 }), vim.inspect(calls))
+
+    require("droid.config").get().preview.in_editor = false
+    calls = {}
+    opened = run_preview({ OUT = rendered(png) }, 1)
+    require("droid.config").get().preview.in_editor = true
+    vim.ui.img = real
+    assert(vim.deep_equal(opened, { png }) and #calls == 0, vim.inspect { opened, calls })
+end)
+
 check(":DroidPreview says why there is no picture", function()
     local issue = {
         severity = "ERROR",

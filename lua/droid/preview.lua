@@ -218,10 +218,94 @@ local function label(path)
     return (vim.fs.basename(path):gsub("%.png$", ""):gsub("_%x%x%x%x%x%x%x%x(_%d+)$", "%1"))
 end
 
+--- A PNG's width and height in pixels, from its header.
+---@param data string
+---@return integer?, integer?
+local function png_size(data)
+    if data:sub(1, 8) ~= "\137PNG\r\n\26\n" or #data < 24 then
+        return nil
+    end
+    local function u32(at)
+        local a, b, c, d = data:byte(at, at + 3)
+        return ((a * 256 + b) * 256 + c) * 256 + d
+    end
+    return u32(17), u32(21)
+end
+
+--- Whether pictures can be drawn inside Neovim: 0.13's vim.ui.img, in a
+--- terminal that answers the kitty graphics query.
+---@return boolean
+local function draws_images()
+    if not require("droid.config").get().preview.in_editor then
+        return false
+    end
+    local ok, img = pcall(function()
+        return vim.ui.img
+    end)
+    return ok and type(img) == "table" and img._supported() == true
+end
+
+--- Show a picture in a centered floating window. q or <Esc> closes it, o
+--- opens it in the system viewer.
+---@param path string
+---@return boolean shown
+local function show(path)
+    local ok, data = pcall(vim.fn.readblob, path)
+    local px_w, px_h = png_size(ok and data or "")
+    if not px_w or px_w == 0 or px_h == 0 then
+        return false
+    end
+    -- vibekit: assumes a cell twice as tall as wide. Ask the terminal for its
+    -- cell size if pictures come out stretched.
+    local max_w = math.floor(vim.o.columns * 0.8)
+    local max_h = math.floor((vim.o.lines - vim.o.cmdheight) * 0.8)
+    local height = math.max(1, math.min(max_h, math.floor(max_w * px_h / (2 * px_w))))
+    local width = math.max(1, math.min(max_w, math.floor(height * 2 * px_w / px_h + 0.5)))
+
+    local buf = vim.api.nvim_create_buf(false, true)
+    vim.bo[buf].bufhidden = "wipe"
+    local win = vim.api.nvim_open_win(buf, true, {
+        relative = "editor",
+        row = math.floor((vim.o.lines - vim.o.cmdheight - height) / 2) - 1,
+        col = math.floor((vim.o.columns - width) / 2) - 1,
+        width = width,
+        height = height,
+        style = "minimal",
+        border = "rounded",
+        title = " " .. label(path) .. " ",
+        title_pos = "center",
+        footer = " q close, o open in viewer ",
+        footer_pos = "center",
+    })
+    vim.cmd.redraw()
+    local pos = vim.fn.win_screenpos(win)
+    -- win_screenpos is the border's corner, the picture starts one cell in.
+    local id = vim.ui.img.set(data, { row = pos[1] + 1, col = pos[2] + 1, width = width, height = height, zindex = 50 })
+
+    local group = vim.api.nvim_create_augroup("droid_preview_view", { clear = true })
+    local function close()
+        vim.api.nvim_del_augroup_by_id(group)
+        vim.ui.img.del(id)
+        if vim.api.nvim_win_is_valid(win) then
+            vim.api.nvim_win_close(win, true)
+        end
+    end
+    vim.api.nvim_create_autocmd("WinLeave", { group = group, buffer = buf, once = true, callback = close })
+    vim.api.nvim_create_autocmd("VimResized", { group = group, once = true, callback = close })
+    for _, key in ipairs { "q", "<Esc>" } do
+        vim.keymap.set("n", key, close, { buffer = buf, nowait = true })
+    end
+    vim.keymap.set("n", "o", function()
+        close()
+        vim.ui.open(path)
+    end, { buffer = buf, nowait = true })
+    return true
+end
+
 ---@param images string[]
 local function open(images)
     local function view(path)
-        if not path then
+        if not path or (draws_images() and show(path)) then
             return
         end
         local _, err = vim.ui.open(path)
