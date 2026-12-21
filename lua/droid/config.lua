@@ -80,6 +80,9 @@ local defaults = {
         -- draw images (Neovim 0.13+ and the kitty graphics protocol). false
         -- always opens them in the system image viewer.
         in_editor = true,
+        -- "split" shows them in a window on the right that renders again on
+        -- each save of a file in the module. "float" shows them in a popup.
+        layout = "split",
     },
     -- Editor-experience features for Kotlin buffers. Independent of `lsp`.
     editor = {

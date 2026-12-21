@@ -755,26 +755,38 @@ check(":DroidPreview renders the function at the cursor in its module and opens 
     assert(vim.deep_equal(opened, { "/out/HomePreview_Big_f428f5e1_0.png" }), vim.inspect { opened, notes })
 end)
 
-check(":DroidPreview draws the picture in a float when the terminal can", function()
-    -- A PNG header is all the float reads: 400x200 pixels.
-    local png = vim.fs.joinpath(root, "Wide_0.png")
-    local fd = assert(io.open(png, "wb"))
+-- A PNG header is all the preview reads: 400x200 pixels.
+local wide_png = vim.fs.joinpath(root, "Wide_0.png")
+do
+    local fd = assert(io.open(wide_png, "wb"))
     fd:write "\137PNG\r\n\26\n\0\0\0\13IHDR\0\0\1\144\0\0\0\200"
     fd:close()
-    local real, calls = vim.ui.img, {}
+end
+
+-- Stands in for vim.ui.img in a terminal that draws pictures, and records
+-- what it is asked to do.
+local function fake_img()
+    local calls = {}
     vim.ui.img = {
         _supported = function()
             return true
         end,
         set = function(data, opts)
-            table.insert(calls, { "set", #data, opts })
+            table.insert(calls, { "set", type(data) == "string" and #data or data, opts })
             return 7
         end,
         del = function(id)
             table.insert(calls, { "del", id })
         end,
     }
-    local opened = run_preview({ OUT = rendered(png) }, 0)
+    return calls
+end
+
+check(":DroidPreview draws the picture in a float when the terminal can", function()
+    local real, config = vim.ui.img, require("droid.config").get().preview
+    local calls = fake_img()
+    config.layout = "float"
+    local opened = run_preview({ OUT = rendered(wide_png) }, 0)
     vim.wait(5000, function()
         return #calls > 0
     end)
@@ -791,13 +803,76 @@ check(":DroidPreview draws the picture in a float when the terminal can", functi
     vim.api.nvim_feedkeys("q", "x", false)
     assert(not vim.api.nvim_win_is_valid(win), "float still open")
     assert(vim.deep_equal(calls[2], { "del", 7 }), vim.inspect(calls))
+    config.layout = "split"
 
-    require("droid.config").get().preview.in_editor = false
-    calls = {}
-    opened = run_preview({ OUT = rendered(png) }, 1)
-    require("droid.config").get().preview.in_editor = true
+    config.in_editor = false
+    calls = fake_img()
+    opened = run_preview({ OUT = rendered(wide_png) }, 1)
+    config.in_editor = true
     vim.ui.img = real
-    assert(vim.deep_equal(opened, { png }) and #calls == 0, vim.inspect { opened, calls })
+    assert(vim.deep_equal(opened, { wide_png }) and #calls == 0, vim.inspect { opened, calls })
+end)
+
+check(":DroidPreview shows the picture on the right and renders it again on save", function()
+    local real, cli = vim.ui.img, require "droid.backends.android_cli"
+    local calls = fake_img()
+    vim.cmd.only()
+    local opened = run_preview({ OUT = rendered(wide_png) }, 0)
+    vim.wait(5000, function()
+        return #calls > 0
+    end)
+    local code = vim.api.nvim_get_current_win()
+    local wins = vim.api.nvim_tabpage_list_wins(0)
+    local pane = wins[#wins]
+    local info, code_info = vim.fn.getwininfo(pane)[1], vim.fn.getwininfo(code)[1]
+    local placed = calls[1] and calls[1][3] or {}
+    assert(#opened == 0 and #wins == 2 and pane ~= code, vim.inspect { opened, notes, wins })
+    assert(vim.api.nvim_buf_get_name(0) == preview_file, "the cursor left the code")
+    assert(info.wincol > code_info.wincol, "the preview is not on the right")
+    assert(vim.wo[pane].winbar:find("Wide_0", 1, true), vim.wo[pane].winbar)
+    assert(placed.row == info.winrow + info.winbar, vim.inspect { placed, info })
+    assert(placed.col >= info.wincol and placed.col + placed.width <= info.wincol + info.width, vim.inspect(placed))
+    assert(math.abs(placed.width - 4 * placed.height) <= 2, vim.inspect(placed))
+
+    -- Resizing the pane moves the picture with it.
+    -- Headless Neovim has no screen to fire WinResized, so the test does.
+    vim.api.nvim_win_set_width(pane, 30)
+    vim.api.nvim_exec_autocmds("WinResized", {})
+    info = vim.fn.getwininfo(pane)[1]
+    local moved = calls[2] and calls[2][3] or {}
+    assert(calls[2] and calls[2][2] == 7, vim.inspect(calls))
+    assert(
+        moved.width <= 30 and moved.col == info.wincol + math.floor((30 - moved.width) / 2),
+        vim.inspect { moved, info }
+    )
+    calls[2] = nil
+
+    -- Saving a file of the module renders the same preview again.
+    local argv, available = cli.argv, cli.is_available
+    cli.argv = function(args)
+        return vim.list_extend({ fake_android }, args)
+    end
+    cli.is_available = function()
+        return true
+    end
+    vim.fn.delete(preview_log)
+    vim.cmd "silent write"
+    vim.wait(5000, function()
+        return #calls >= 3
+    end)
+    local log = vim.uv.fs_stat(preview_log) and vim.fn.readfile(preview_log) or {}
+    assert(#log == 1 and log[1]:find("--fqn=com.x.HomeKt.HomePreview ", 1, true), vim.inspect(log))
+    assert(vim.deep_equal(calls[2], { "del", 7 }) and calls[3][1] == "set", vim.inspect(calls))
+    assert(vim.api.nvim_win_is_valid(pane) and #vim.api.nvim_tabpage_list_wins(0) == 2, "a second pane opened")
+
+    -- Closing the pane removes the picture and stops the renders.
+    vim.api.nvim_win_close(pane, true)
+    assert(vim.deep_equal(calls[#calls], { "del", 7 }), vim.inspect(calls))
+    vim.fn.delete(preview_log)
+    vim.cmd "silent write"
+    vim.wait(300)
+    cli.argv, cli.is_available, vim.ui.img = argv, available, real
+    assert(not vim.uv.fs_stat(preview_log), "rendered after the pane closed")
 end)
 
 check(":DroidPreview says why there is no picture", function()
