@@ -698,6 +698,7 @@ local fake_android = vim.fs.joinpath(root, "preview-bin", "android")
 write(fake_android, {
     "#!/bin/sh",
     'echo "$PWD $*" >> "' .. preview_log .. '"',
+    '[ -n "$FAKE_PREVIEW_SLEEP" ] && sleep "$FAKE_PREVIEW_SLEEP"',
     'printf "%s" "$FAKE_PREVIEW_ERR" >&2',
     'case "$*" in',
     '"preview list"*) if [ -n "$FAKE_PREVIEW_LIST" ]; then printf "%s" "$FAKE_PREVIEW_LIST"; exit 0; fi ;;',
@@ -708,7 +709,7 @@ write(fake_android, {
 
 -- Runs :DroidPreview on the fixture and waits for `count` notifications or
 -- opened pictures after the first one, which says what it is doing.
-local function run_preview(env, count, row, file)
+local function run_preview(env, count, row, file, command)
     local cli = require "droid.backends.android_cli"
     local argv, available, ui_open = cli.argv, cli.is_available, vim.ui.open
     cli.argv = function(args)
@@ -721,14 +722,14 @@ local function run_preview(env, count, row, file)
     vim.ui.open = function(path)
         table.insert(opened, path)
     end
-    for _, key in ipairs { "OUT", "LIST", "ERR", "OK", "EXIT" } do
+    for _, key in ipairs { "OUT", "LIST", "ERR", "OK", "EXIT", "SLEEP" } do
         vim.env["FAKE_PREVIEW_" .. key] = env[key]
     end
     notes, selects = {}, {}
     vim.fn.delete(preview_log)
     vim.cmd.edit(file or preview_file)
     vim.api.nvim_win_set_cursor(0, { row or 5, 0 })
-    vim.cmd "DroidPreview"
+    vim.cmd(command or "DroidPreview")
     vim.wait(5000, function()
         return #opened + #notes - 1 >= count
     end)
@@ -753,6 +754,173 @@ check(":DroidPreview renders the function at the cursor in its module and opens 
     answers["Select preview to open:"] = "/out/HomePreview_Big_f428f5e1_0.png"
     opened = run_preview({ OUT = rendered("/out/HomePreview_Light_0.png", "/out/HomePreview_Big_f428f5e1_0.png") }, 1)
     assert(vim.deep_equal(opened, { "/out/HomePreview_Big_f428f5e1_0.png" }), vim.inspect { opened, notes })
+end)
+
+-- A PNG header is all the preview reads: 400x200 pixels.
+local wide_png = vim.fs.joinpath(root, "Wide_0.png")
+do
+    local fd = assert(io.open(wide_png, "wb"))
+    fd:write "\137PNG\r\n\26\n\0\0\0\13IHDR\0\0\1\144\0\0\0\200"
+    fd:close()
+end
+
+-- Stands in for vim.ui.img in a terminal that draws pictures, and records
+-- what it is asked to do.
+local function fake_img()
+    local calls = {}
+    vim.ui.img = {
+        _supported = function()
+            return true
+        end,
+        set = function(data, opts)
+            table.insert(calls, { "set", type(data) == "string" and #data or data, opts })
+            return 7
+        end,
+        del = function(id)
+            table.insert(calls, { "del", id })
+        end,
+    }
+    return calls
+end
+
+check(":DroidPreview draws the picture in a float when the terminal can", function()
+    local real, config = vim.ui.img, require("droid.config").get().preview
+    local calls = fake_img()
+    config.layout = "float"
+    local opened = run_preview({ OUT = rendered(wide_png) }, 0)
+    vim.wait(5000, function()
+        return #calls > 0
+    end)
+    local win = vim.api.nvim_get_current_win()
+    local float = vim.api.nvim_win_get_config(win)
+    local placed = calls[1] and calls[1][3] or {}
+    local pos = vim.fn.win_screenpos(win)
+    assert(#opened == 0 and float.relative == "editor", vim.inspect { opened, notes, float })
+    assert(vim.inspect(float.title):find("Wide_0", 1, true), vim.inspect(float.title))
+    assert(placed.row == pos[1] + 1 and placed.col == pos[2] + 1, vim.inspect { placed, pos })
+    assert(placed.width == float.width and placed.height == float.height, vim.inspect { placed, float })
+    -- A 2:1 picture in cells twice as tall as wide is four times as wide.
+    assert(math.abs(placed.width - 4 * placed.height) <= 2, vim.inspect(placed))
+    vim.api.nvim_feedkeys("q", "x", false)
+    assert(not vim.api.nvim_win_is_valid(win), "float still open")
+    assert(vim.deep_equal(calls[2], { "del", 7 }), vim.inspect(calls))
+    config.layout = "split"
+
+    config.in_editor = false
+    calls = fake_img()
+    opened = run_preview({ OUT = rendered(wide_png) }, 1)
+    config.in_editor = true
+    vim.ui.img = real
+    assert(vim.deep_equal(opened, { wide_png }) and #calls == 0, vim.inspect { opened, calls })
+end)
+
+-- The text in the preview pane, without the spaces that center it.
+local function pane_text(win)
+    local lines = vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(win), 0, -1, false)
+    return vim.trim(table.concat(vim.tbl_map(vim.trim, lines), " "))
+end
+
+check(":DroidPreview opens a pane on the right that shows the render, then renders again on save", function()
+    local real, cli = vim.ui.img, require "droid.backends.android_cli"
+    local calls = fake_img()
+    vim.cmd.only()
+    -- The pane opens before the render ends and says it is rendering.
+    local opened = run_preview({ OUT = rendered(wide_png), SLEEP = "1" }, -1)
+    local code = vim.api.nvim_get_current_win()
+    local wins = vim.api.nvim_tabpage_list_wins(0)
+    local pane = wins[#wins]
+    local info, code_info = vim.fn.getwininfo(pane)[1], vim.fn.getwininfo(code)[1]
+    assert(#wins == 2 and pane ~= code, vim.inspect { notes, wins })
+    assert(vim.api.nvim_buf_get_name(0) == preview_file, "the cursor left the code")
+    assert(info.wincol > code_info.wincol, "the preview is not on the right")
+    assert(pane_text(pane):find("Rendering building :app...", 1, true), pane_text(pane))
+    assert(#calls == 0, vim.inspect(calls))
+    local first = pane_text(pane)
+    vim.wait(250)
+    assert(pane_text(pane) ~= first and pane_text(pane):find("Rendering", 1, true), "the spinner did not turn")
+
+    vim.wait(5000, function()
+        return #calls > 0
+    end)
+    info = vim.fn.getwininfo(pane)[1]
+    local placed = calls[1] and calls[1][3] or {}
+    assert(#opened == 0 and pane_text(pane) == "", vim.inspect { opened, notes, pane_text(pane) })
+    assert(vim.wo[pane].winbar:find("Wide_0", 1, true), vim.wo[pane].winbar)
+    assert(placed.row == info.winrow + info.winbar, vim.inspect { placed, info })
+    assert(placed.col >= info.wincol and placed.col + placed.width <= info.wincol + info.width, vim.inspect(placed))
+    assert(math.abs(placed.width - 4 * placed.height) <= 2, vim.inspect(placed))
+
+    -- Headless Neovim has no screen to fire WinResized, so the test does.
+    vim.api.nvim_win_set_width(pane, 30)
+    -- Resizing a window only moves the picture. Resizing Neovim sends it
+    -- again in full once the screen settles, as the terminal dropped it.
+    vim.api.nvim_exec_autocmds("WinResized", {})
+    vim.api.nvim_exec_autocmds("WinResized", {})
+    info = vim.fn.getwininfo(pane)[1]
+    local moved = calls[2] and calls[2][3] or {}
+    assert(#calls == 2 and calls[2][2] == 7, vim.inspect(calls))
+    assert(
+        moved.width <= 30 and moved.col == info.wincol + math.floor((30 - moved.width) / 2),
+        vim.inspect { moved, info }
+    )
+    for _ = 1, 3 do
+        vim.api.nvim_exec_autocmds("VimResized", {})
+    end
+    vim.wait(1000, function()
+        return #calls >= 4
+    end)
+    vim.wait(300)
+    assert(#calls == 4 and vim.deep_equal(calls[3], { "del", 7 }) and calls[4][2] == 24, vim.inspect(calls))
+    assert(vim.deep_equal(calls[4][3], moved), vim.inspect(calls))
+
+    -- Saving a file of the module renders the same preview again. The old
+    -- picture stays until the new one is ready.
+    local argv, available = cli.argv, cli.is_available
+    cli.argv = function(args)
+        return vim.list_extend({ fake_android }, args)
+    end
+    cli.is_available = function()
+        return true
+    end
+    vim.fn.delete(preview_log)
+    calls = fake_img()
+    vim.cmd "silent write"
+    local function deleted()
+        return vim.iter(calls):any(function(call)
+            return call[1] == "del"
+        end)
+    end
+    assert(vim.wo[pane].winbar:find("rendering", 1, true) and not deleted(), vim.inspect { vim.wo[pane].winbar, calls })
+    vim.wait(5000, deleted)
+    vim.wait(1000, function()
+        return calls[#calls][1] == "set"
+    end)
+    local log = vim.uv.fs_stat(preview_log) and vim.fn.readfile(preview_log) or {}
+    assert(#log == 1 and log[1]:find("--fqn=com.x.HomeKt.HomePreview ", 1, true), vim.inspect(log))
+    assert(calls[#calls][1] == "set" and calls[#calls][2] == 24, vim.inspect(calls))
+    assert(not vim.wo[pane].winbar:find("rendering", 1, true), vim.wo[pane].winbar)
+    assert(vim.api.nvim_win_is_valid(pane) and #vim.api.nvim_tabpage_list_wins(0) == 2, "a second pane opened")
+
+    -- A failed build replaces the picture with the reason.
+    vim.env.FAKE_PREVIEW_OUT = vim.json.encode { success = false, globalError = "exit code 1", results = {} }
+    vim.env.FAKE_PREVIEW_ERR, vim.env.FAKE_PREVIEW_EXIT = "* What went wrong:\n> No space left", "1"
+    vim.env.FAKE_PREVIEW_SLEEP = nil
+    vim.cmd "silent write"
+    vim.wait(5000, function()
+        return pane_text(pane) ~= ""
+    end)
+    assert(pane_text(pane):find("Build failed", 1, true), pane_text(pane))
+    assert(pane_text(pane):find("No space left", 1, true), pane_text(pane))
+    assert(vim.deep_equal(calls[#calls], { "del", 7 }), vim.inspect(calls))
+    vim.env.FAKE_PREVIEW_ERR, vim.env.FAKE_PREVIEW_EXIT = nil, nil
+
+    -- Closing the pane stops the renders.
+    vim.api.nvim_win_close(pane, true)
+    vim.fn.delete(preview_log)
+    vim.cmd "silent write"
+    vim.wait(300)
+    cli.argv, cli.is_available, vim.ui.img = argv, available, real
+    assert(not vim.uv.fs_stat(preview_log), "rendered after the pane closed")
 end)
 
 check(":DroidPreview says why there is no picture", function()
@@ -781,7 +949,7 @@ check(":DroidPreview says why there is no picture", function()
     assert(notified "not a valid command" and notified "android update", vim.inspect(notes))
 end)
 
-check(":DroidPreview lists the module's previews when the cursor is not in one", function()
+check(":DroidPreviewList lists the module's previews wherever the cursor is", function()
     local listed = vim.json.encode {
         success = true,
         previews = {
@@ -794,7 +962,7 @@ check(":DroidPreview lists the module's previews when the cursor is not in one",
     answers["Select preview to render:"] = "com.x.Outer$Inner.Deep"
     local script = vim.fs.joinpath(preview_project, "app/build.gradle.kts")
     for _, file in ipairs { preview_file, script } do
-        local opened, calls = run_preview(env, 2, 1, file)
+        local opened, calls = run_preview(env, 2, 1, file, "DroidPreviewList")
         assert(vim.deep_equal(opened, { "/out/Deep_0.png" }), vim.inspect { opened, notes })
         assert(vim.deep_equal(selects[1].items, { "com.x.HomeKt.HomePreview", "com.x.Outer$Inner.Deep" }))
         assert(#calls == 2 and calls[1]:find("/app preview list ", 1, true), vim.inspect(calls))
@@ -811,8 +979,26 @@ check(":DroidPreview lists the module's previews when the cursor is not in one",
     end)
     assert(#selects == 1 and #vim.fn.readfile(preview_log) == 2 and not notified "failed", vim.inspect(notes))
 
-    local _, empty = run_preview({ LIST = vim.json.encode { success = true, previews = {} } }, 1, 1)
+    local _, empty =
+        run_preview({ LIST = vim.json.encode { success = true, previews = {} } }, 1, 5, nil, "DroidPreviewList")
     assert(#empty == 1 and #selects == 0 and notified "No @Preview functions in app", vim.inspect(notes))
+end)
+
+check(":DroidPreview away from a preview renders the last one of the project", function()
+    local env = { OUT = rendered "/out/HomePreview_0.png", LIST = vim.json.encode { success = true, previews = {} } }
+    run_preview(env, 1)
+    local opened, calls = run_preview(env, 1, 1)
+    assert(#opened == 1 and #selects == 0, vim.inspect { opened, notes, selects })
+    assert(#calls == 1 and calls[1]:find("--fqn=com.x.HomeKt.HomePreview ", 1, true), vim.inspect(calls))
+
+    -- Another Gradle project has its own previews.
+    local other = vim.fs.joinpath(root, "other")
+    write(vim.fs.joinpath(other, "settings.gradle.kts"), { "" })
+    write(vim.fs.joinpath(other, "app/build.gradle.kts"), { "" })
+    local other_file = vim.fs.joinpath(other, "app/src/main/kotlin/Other.kt")
+    write(other_file, { "package com.y", "", "fun other() {}" })
+    _, calls = run_preview(env, 1, 1, other_file)
+    assert(#calls == 1 and calls[1]:find("/app preview list ", 1, true), vim.inspect(calls))
 end)
 
 check(":DroidPreview asks for a variant when there is no debug one, then remembers it", function()

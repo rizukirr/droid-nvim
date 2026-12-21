@@ -218,10 +218,398 @@ local function label(path)
     return (vim.fs.basename(path):gsub("%.png$", ""):gsub("_%x%x%x%x%x%x%x%x(_%d+)$", "%1"))
 end
 
+--- A PNG's width and height in pixels, from its header.
+---@param data string
+---@return integer?, integer?
+local function png_size(data)
+    if data:sub(1, 8) ~= "\137PNG\r\n\26\n" or #data < 24 then
+        return nil
+    end
+    local function u32(at)
+        local a, b, c, d = data:byte(at, at + 3)
+        return ((a * 256 + b) * 256 + c) * 256 + d
+    end
+    return u32(17), u32(21)
+end
+
+-- The terminal's answer to the kitty graphics query, for the vim.ui.img asked.
+local supported = { img = nil, answer = false }
+
+--- Whether pictures can be drawn inside Neovim: 0.13's vim.ui.img, in a
+--- terminal that answers the kitty graphics query.
+---@return boolean
+local function draws_images()
+    if not require("droid.config").get().preview.in_editor then
+        return false
+    end
+    local ok, img = pcall(function()
+        return vim.ui.img
+    end)
+    if not ok or type(img) ~= "table" then
+        return false
+    end
+    -- A terminal that never answers costs a second per query, so ask once.
+    if supported.img ~= img then
+        supported.img, supported.answer = img, img._supported() == true
+    end
+    return supported.answer
+end
+
+--- The size in cells of a picture fitted inside max_w by max_h cells.
+---@return integer width, integer height
+local function fit(px_w, px_h, max_w, max_h)
+    -- vibekit: assumes a cell twice as tall as wide. Ask the terminal for its
+    -- cell size if pictures come out stretched.
+    local height = math.max(1, math.min(max_h, math.floor(max_w * px_h / (2 * px_w))))
+    local width = math.max(1, math.min(max_w, math.floor(height * 2 * px_w / px_h + 0.5)))
+    return width, height
+end
+
+---@param path string
+---@return string? data, integer? px_w, integer? px_h
+local function read_png(path)
+    local ok, data = pcall(vim.fn.readblob, path)
+    local px_w, px_h = png_size(ok and data or "")
+    if not px_w or px_w == 0 or px_h == 0 then
+        return nil
+    end
+    return data, px_w, px_h
+end
+
+--- Show a picture in a centered floating window. q or <Esc> closes it, o
+--- opens it in the system viewer.
+---@param path string
+---@return boolean shown
+local function show_float(path)
+    local data, px_w, px_h = read_png(path)
+    if not data then
+        return false
+    end
+    local max_h = vim.o.lines - vim.o.cmdheight
+    local width, height = fit(px_w, px_h, math.floor(vim.o.columns * 0.8), math.floor(max_h * 0.8))
+
+    local buf = vim.api.nvim_create_buf(false, true)
+    vim.bo[buf].bufhidden = "wipe"
+    local win = vim.api.nvim_open_win(buf, true, {
+        relative = "editor",
+        row = math.floor((max_h - height) / 2) - 1,
+        col = math.floor((vim.o.columns - width) / 2) - 1,
+        width = width,
+        height = height,
+        style = "minimal",
+        border = "rounded",
+        title = " " .. label(path) .. " ",
+        title_pos = "center",
+        footer = " q close, o open in viewer ",
+        footer_pos = "center",
+    })
+    vim.cmd.redraw()
+    local pos = vim.fn.win_screenpos(win)
+    -- win_screenpos is the border's corner, the picture starts one cell in.
+    local id = vim.ui.img.set(data, { row = pos[1] + 1, col = pos[2] + 1, width = width, height = height, zindex = 50 })
+
+    local group = vim.api.nvim_create_augroup("droid_preview_view", { clear = true })
+    local function close()
+        vim.api.nvim_del_augroup_by_id(group)
+        vim.ui.img.del(id)
+        if vim.api.nvim_win_is_valid(win) then
+            vim.api.nvim_win_close(win, true)
+        end
+    end
+    vim.api.nvim_create_autocmd("WinLeave", { group = group, buffer = buf, once = true, callback = close })
+    vim.api.nvim_create_autocmd("VimResized", { group = group, once = true, callback = close })
+    for _, key in ipairs { "q", "<Esc>" } do
+        vim.keymap.set("n", key, close, { buffer = buf, nowait = true })
+    end
+    vim.keymap.set("n", "o", function()
+        close()
+        vim.ui.open(path)
+    end, { buffer = buf, nowait = true })
+    return true
+end
+
+local render
+
+local spinner = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" }
+
+--- The preview window on the right, while it is open. data is the picture
+--- shown, nil while there is none. status is "loading", "error" or nil.
+---@class droid.PreviewPane
+---@field win integer
+---@field buf integer
+---@field tab integer
+---@field group integer
+---@field target droid.PreviewTarget
+---@field status string|nil
+---@field text string[] centered in the window while there is no picture
+---@field frame integer
+---@field timer uv.uv_timer_t|nil
+---@field path string|nil
+---@field data string|nil
+---@field px_w integer|nil
+---@field px_h integer|nil
+---@field img integer|nil
+---@field placed table|nil where the picture was last put
+
+---@type droid.PreviewPane|nil
+local pane
+
+local function hide_picture()
+    if pane and pane.img then
+        vim.ui.img.del(pane.img)
+        pane.img = nil
+    end
+end
+
+--- Wrap text to width, keeping words whole.
+---@param text string
+---@param width integer
+---@return string[]
+local function wrap(text, width)
+    local lines, line = {}, ""
+    for word in text:gmatch "%S+" do
+        if line ~= "" and vim.fn.strdisplaywidth(line .. " " .. word) > width then
+            table.insert(lines, line)
+            line = word
+        else
+            line = line == "" and word or line .. " " .. word
+        end
+    end
+    if line ~= "" then
+        table.insert(lines, line)
+    end
+    return lines
+end
+
+--- Show the pane's text in the middle of the window, or nothing when there
+--- is a picture.
+local function draw_text()
+    local info = vim.fn.getwininfo(pane.win)[1]
+    local lines = {}
+    if not pane.data then
+        for _, item in ipairs(pane.text) do
+            vim.list_extend(lines, wrap(item, math.max(1, info.width - 4)))
+        end
+        for i, line in ipairs(lines) do
+            lines[i] = (" "):rep(math.max(0, math.floor((info.width - vim.fn.strdisplaywidth(line)) / 2))) .. line
+        end
+        for _ = 1, math.max(0, math.floor((info.height - #lines) / 2)) do
+            table.insert(lines, 1, "")
+        end
+    end
+    vim.bo[pane.buf].modifiable = true
+    vim.api.nvim_buf_set_lines(pane.buf, 0, -1, false, lines)
+    vim.bo[pane.buf].modifiable = false
+end
+
+local function draw_winbar()
+    local name = pane.data and label(pane.path) or pane.target.name
+    local busy = pane.data and pane.status == "loading" and "  " .. spinner[pane.frame] .. " rendering" or ""
+    vim.wo[pane.win].winbar = (" " .. name .. busy):gsub("%%", "%%%%")
+end
+
+--- Draw the pane: the picture at the top of the window, centered across it,
+--- or the text. The terminal draws the picture at a screen position, so it
+--- moves when the window does.
+local function draw_pane()
+    if not pane or not vim.api.nvim_win_is_valid(pane.win) then
+        return
+    end
+    draw_winbar()
+    draw_text()
+    if not pane.data or vim.api.nvim_get_current_tabpage() ~= pane.tab then
+        hide_picture()
+        return
+    end
+    local info = vim.fn.getwininfo(pane.win)[1]
+    local width, height = fit(pane.px_w, pane.px_h, info.width, info.height)
+    local opts = {
+        row = info.winrow + info.winbar,
+        col = info.wincol + math.floor((info.width - width) / 2),
+        width = width,
+        height = height,
+        zindex = 50,
+    }
+    if pane.img and vim.deep_equal(opts, pane.placed) then
+        return
+    end
+    if pane.img then
+        vim.ui.img.set(pane.img, opts)
+    else
+        pane.img = vim.ui.img.set(pane.data, opts)
+    end
+    pane.placed = opts
+end
+
+local settle = 0
+
+--- Send the picture again in full once the screen settles. Resizing Neovim
+--- clears the screen and the terminal drops pictures with it, and a
+--- multiplexer such as tmux or herdr may redraw its own screen a moment later
+--- and drop it again. The wait also turns a drag into one send, as each one
+--- carries the whole image.
+local function redraw_pane()
+    settle = settle + 1
+    local this = settle
+    -- vibekit: 150 ms covers a multiplexer's redraw in practice. A slower one
+    -- needs a longer wait.
+    vim.defer_fn(function()
+        if this == settle and pane then
+            hide_picture()
+            vim.cmd.redraw()
+            draw_pane()
+        end
+    end, 150)
+end
+
+local function stop_spinner()
+    if pane and pane.timer then
+        pane.timer:stop()
+        pane.timer:close()
+        pane.timer = nil
+    end
+end
+
+local function close_pane()
+    if not pane then
+        return
+    end
+    stop_spinner()
+    hide_picture()
+    local old = pane
+    pane = nil
+    pcall(vim.api.nvim_del_augroup_by_id, old.group)
+    if vim.api.nvim_win_is_valid(old.win) then
+        -- Fails only for the last window, which then stays.
+        pcall(vim.api.nvim_win_close, old.win, true)
+    end
+end
+
+--- Open the window on the right, or keep the open one, and say the preview
+--- is rendering. A picture of the same function stays until the new one is
+--- ready. Saving a file of the module renders the preview again.
+---@param target droid.PreviewTarget
+local function pane_loading(target)
+    if not (pane and vim.api.nvim_win_is_valid(pane.win)) then
+        close_pane()
+        local buf = vim.api.nvim_create_buf(false, true)
+        vim.bo[buf].bufhidden = "wipe"
+        local width = math.floor(vim.o.columns * 0.4)
+        local win = vim.api.nvim_open_win(buf, false, { split = "right", win = -1, width = width })
+        for option, value in pairs {
+            winfixwidth = true,
+            number = false,
+            relativenumber = false,
+            signcolumn = "no",
+            foldcolumn = "0",
+            cursorline = false,
+            list = false,
+            wrap = false,
+        } do
+            vim.wo[win][option] = value
+        end
+        local group = vim.api.nvim_create_augroup("droid_preview_pane", { clear = true })
+        pane = { win = win, buf = buf, tab = vim.api.nvim_get_current_tabpage(), group = group, text = {}, frame = 1 }
+        vim.api.nvim_create_autocmd({ "VimResized", "TabEnter" }, { group = group, callback = redraw_pane })
+        -- Resizing windows inside Neovim leaves the screen alone, so the picture
+        -- only moves, without sending it again.
+        vim.api.nvim_create_autocmd("WinResized", { group = group, callback = draw_pane })
+        vim.api.nvim_create_autocmd("TabLeave", { group = group, callback = hide_picture })
+        vim.api.nvim_create_autocmd("WinClosed", { group = group, pattern = tostring(win), callback = close_pane })
+        vim.api.nvim_create_autocmd("BufWritePost", {
+            group = group,
+            callback = function(args)
+                local file = vim.fs.normalize(vim.fn.fnamemodify(args.file, ":p"))
+                if pane and vim.startswith(file, pane.target.module .. "/") then
+                    render(pane.target)
+                end
+            end,
+        })
+        vim.keymap.set("n", "q", close_pane, { buffer = buf, nowait = true })
+    end
+    if pane.data and pane.target.fqn ~= target.fqn then
+        hide_picture()
+        pane.data = nil
+    end
+    pane.target, pane.status = target, "loading"
+    local function frame_text()
+        return { spinner[pane.frame] .. " Rendering", ("building :%s..."):format(vim.fs.basename(target.module)) }
+    end
+    pane.text = frame_text()
+    if not pane.timer then
+        pane.timer = assert(vim.uv.new_timer())
+        pane.timer:start(
+            100,
+            100,
+            vim.schedule_wrap(function()
+                if not pane or pane.status ~= "loading" then
+                    return
+                end
+                pane.frame = pane.frame % #spinner + 1
+                pane.text = pane.data and pane.text or frame_text()
+                draw_winbar()
+                if not pane.data then
+                    draw_text()
+                end
+            end)
+        )
+    end
+    draw_pane()
+end
+
+--- Say in the window why there is no picture. It stays until the next render.
+---@param target droid.PreviewTarget
+---@param text string[]
+local function pane_failed(target, text)
+    if not pane or pane.status ~= "loading" or pane.target.fqn ~= target.fqn then
+        return
+    end
+    stop_spinner()
+    hide_picture()
+    pane.status, pane.data, pane.text = "error", nil, text
+    draw_pane()
+end
+
+--- Show a picture in the window on the right.
+---@param path string
+---@return boolean shown
+local function show_pane(path)
+    local data, px_w, px_h = read_png(path)
+    if not data or not pane or not vim.api.nvim_win_is_valid(pane.win) then
+        return false
+    end
+    stop_spinner()
+    hide_picture()
+    pane.status, pane.text = nil, {}
+    pane.path, pane.data, pane.px_w, pane.px_h = path, data, px_w, px_h
+    vim.cmd.redraw()
+    draw_pane()
+    return true
+end
+
 ---@param images string[]
-local function open(images)
+---@param target droid.PreviewTarget
+local function open(images, target)
+    local in_pane = pane and pane.status == "loading" and pane.target.fqn == target.fqn
     local function view(path)
         if not path then
+            -- Nothing picked: a window with no picture has nothing to show.
+            if in_pane and pane and not pane.data then
+                close_pane()
+            elseif in_pane and pane then
+                stop_spinner()
+                pane.status = nil
+                draw_pane()
+            end
+            return
+        end
+        local shown = false
+        if in_pane then
+            shown = show_pane(path)
+        elseif require("droid.config").get().preview.layout == "float" and draws_images() then
+            shown = show_float(path)
+        end
+        if shown then
             return
         end
         local _, err = vim.ui.open(path)
@@ -233,6 +621,15 @@ local function open(images)
         view(images[1])
         return
     end
+    -- After a save, keep showing the picture the pane showed.
+    if in_pane and pane and pane.path then
+        for _, path in ipairs(images) do
+            if label(path) == label(pane.path) then
+                view(path)
+                return
+            end
+        end
+    end
     vim.ui.select(images, { prompt = "Select preview to open:", format_item = label }, view)
 end
 
@@ -241,6 +638,7 @@ end
 ---@field name string what messages call it: the function, or the module when listing
 ---@field fqn string|nil the function's compiled name, nil when listing
 ---@field module string directory of the module's build script
+---@field project string|nil directory of the Gradle project's settings script
 
 --- Report a build that failed. A missing `debug` variant asks which one to use
 --- and tries again.
@@ -259,6 +657,8 @@ local function build_failed(target, result, again)
             if variant then
                 variants[target.module] = variant
                 again(target)
+            else
+                pane_failed(target, { "No variant picked", "Save a file to try again" })
             end
         end
         if #choices == 1 then
@@ -284,6 +684,7 @@ local function build_failed(target, result, again)
         hint = (cause and ": " .. cause or "") .. (log and ". Full log: " .. log or "")
     end
     vim.notify(("Preview of %s: the build failed%s"):format(target.name, hint), vim.log.levels.ERROR)
+    pane_failed(target, { "Build failed", (hint:gsub("^[.:]%s*", "")) })
 end
 
 --- Build the module and run an `android preview` subcommand on it. One still
@@ -316,6 +717,7 @@ local function run(target, args, again, done)
             local ok, output = pcall(vim.json.decode, json, { luanil = { object = true, array = true } })
             if not ok or type(output) ~= "table" or not (output.results or output.previews) then
                 local message = vim.trim(result.stderr or "")
+                pane_failed(target, { "Preview failed", message ~= "" and message or "exit " .. result.code })
                 vim.notify(
                     ("Preview failed: %s. `android update` gets the latest android-cli"):format(
                         message ~= "" and message or "exit " .. result.code
@@ -333,11 +735,31 @@ local function run(target, args, again, done)
     running = process
 end
 
+--- The Gradle project a file belongs to, the folder of its settings script.
+---@param file string
+---@param module string
+---@return string
+local function project_of(file, module)
+    return vim.fs.root(file, { "settings.gradle.kts", "settings.gradle" }) or module
+end
+
 local pick
 
+--- The last preview rendered, which :DroidPreview renders again away from
+--- any preview function.
+---@type droid.PreviewTarget|nil
+local last
+
 ---@param target droid.PreviewTarget
-local function render(target)
-    vim.notify(("Rendering %s..."):format(target.name), vim.log.levels.INFO)
+function render(target)
+    target.project = target.project or project_of(target.file, target.module)
+    last = target
+    local open_pane = pane and vim.api.nvim_win_is_valid(pane.win)
+    if open_pane or require("droid.config").get().preview.layout ~= "float" and draws_images() then
+        pane_loading(target)
+    else
+        vim.notify(("Rendering %s..."):format(target.name), vim.log.levels.INFO)
+    end
     -- A new folder each time, which Neovim deletes when it exits.
     local folder = "--output=" .. vim.fn.tempname()
     local args = { "render", "--daemon", "--format=json", "--fqn=" .. target.fqn, folder }
@@ -345,8 +767,13 @@ local function render(target)
         local read = read_results(output.results or {})
         if read.not_preview then
             -- Annotated with something else, such as @OptIn.
+            pane_failed(target, { "Not a preview", "Pick one from the list" })
+            last = nil
             pick(target.file, target.module)
             return
+        end
+        if #read.errors > 0 and #read.images == 0 then
+            pane_failed(target, { "Preview failed", read.errors[1] })
         end
         if #read.errors > 0 then
             vim.notify(
@@ -355,9 +782,10 @@ local function render(target)
             )
         end
         if #read.images > 0 then
-            open(read.images)
+            open(read.images, target)
         elseif #read.errors == 0 then
             vim.notify(("Preview of %s gave no picture"):format(target.name), vim.log.levels.ERROR)
+            pane_failed(target, { "No picture", "The render gave nothing to show" })
         end
     end)
 end
@@ -398,9 +826,10 @@ function pick(file, module)
     list { file = file, name = name, module = module }
 end
 
---- Render the @Preview function at the cursor and open its picture. Anywhere
---- else in a module, ask which of its previews to render.
-function M.at_cursor()
+--- The saved file of the current buffer and its module, or nil after saying
+--- why there is none.
+---@return string? file, string? module
+local function current_module()
     if not cli.is_available() then
         vim.notify(
             "DroidPreview requires android-cli (`android` not on PATH). See :checkhealth droid.",
@@ -422,6 +851,17 @@ function M.at_cursor()
         vim.notify("No build.gradle(.kts) found above this file", vim.log.levels.ERROR)
         return
     end
+    return file, module
+end
+
+--- Render the @Preview function at the cursor and open its picture.
+--- Anywhere else, render the last one rendered in this Gradle project, and
+--- with none yet, ask which of the module's previews to render.
+function M.at_cursor()
+    local file, module = current_module()
+    if not file or not module then
+        return
+    end
     local found
     if file:match "%.kt$" then
         local text = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
@@ -429,7 +869,17 @@ function M.at_cursor()
     end
     if found and found.annotated then
         render { file = file, name = found.name, fqn = found.fqn, module = module }
+    elseif last and last.project == project_of(file, module) then
+        render(last)
     else
+        pick(file, module)
+    end
+end
+
+--- Ask which of the module's previews to render, wherever the cursor is.
+function M.list()
+    local file, module = current_module()
+    if file and module then
         pick(file, module)
     end
 end

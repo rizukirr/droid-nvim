@@ -75,6 +75,15 @@ local defaults = {
     -- it entirely. When active, droid-nvim routes emulator management,
     -- :DroidRun deploy, screenshots, and KB docs through android-cli.
     android_cli = "auto",
+    preview = {
+        -- Show :DroidPreview pictures in a floating window when the terminal can
+        -- draw images (Neovim 0.13+ and the kitty graphics protocol). false
+        -- always opens them in the system image viewer.
+        in_editor = true,
+        -- "split" shows them in a window on the right that renders again on
+        -- each save of a file in the module. "float" shows them in a popup.
+        layout = "split",
+    },
     -- Editor-experience features for Kotlin buffers. Independent of `lsp`.
     editor = {
         indent = true, -- restore Neovim's built-in GetKotlinIndent() when a plugin (e.g. treesitter indent) has overridden it
