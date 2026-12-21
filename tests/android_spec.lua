@@ -698,6 +698,7 @@ local fake_android = vim.fs.joinpath(root, "preview-bin", "android")
 write(fake_android, {
     "#!/bin/sh",
     'echo "$PWD $*" >> "' .. preview_log .. '"',
+    '[ -n "$FAKE_PREVIEW_SLEEP" ] && sleep "$FAKE_PREVIEW_SLEEP"',
     'printf "%s" "$FAKE_PREVIEW_ERR" >&2',
     'case "$*" in',
     '"preview list"*) if [ -n "$FAKE_PREVIEW_LIST" ]; then printf "%s" "$FAKE_PREVIEW_LIST"; exit 0; fi ;;',
@@ -721,7 +722,7 @@ local function run_preview(env, count, row, file)
     vim.ui.open = function(path)
         table.insert(opened, path)
     end
-    for _, key in ipairs { "OUT", "LIST", "ERR", "OK", "EXIT" } do
+    for _, key in ipairs { "OUT", "LIST", "ERR", "OK", "EXIT", "SLEEP" } do
         vim.env["FAKE_PREVIEW_" .. key] = env[key]
     end
     notes, selects = {}, {}
@@ -813,28 +814,42 @@ check(":DroidPreview draws the picture in a float when the terminal can", functi
     assert(vim.deep_equal(opened, { wide_png }) and #calls == 0, vim.inspect { opened, calls })
 end)
 
-check(":DroidPreview shows the picture on the right and renders it again on save", function()
+-- The text in the preview pane, without the spaces that center it.
+local function pane_text(win)
+    local lines = vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(win), 0, -1, false)
+    return vim.trim(table.concat(vim.tbl_map(vim.trim, lines), " "))
+end
+
+check(":DroidPreview opens a pane on the right that shows the render, then renders again on save", function()
     local real, cli = vim.ui.img, require "droid.backends.android_cli"
     local calls = fake_img()
     vim.cmd.only()
-    local opened = run_preview({ OUT = rendered(wide_png) }, 0)
-    vim.wait(5000, function()
-        return #calls > 0
-    end)
+    -- The pane opens before the render ends and says it is rendering.
+    local opened = run_preview({ OUT = rendered(wide_png), SLEEP = "1" }, -1)
     local code = vim.api.nvim_get_current_win()
     local wins = vim.api.nvim_tabpage_list_wins(0)
     local pane = wins[#wins]
     local info, code_info = vim.fn.getwininfo(pane)[1], vim.fn.getwininfo(code)[1]
-    local placed = calls[1] and calls[1][3] or {}
-    assert(#opened == 0 and #wins == 2 and pane ~= code, vim.inspect { opened, notes, wins })
+    assert(#wins == 2 and pane ~= code, vim.inspect { notes, wins })
     assert(vim.api.nvim_buf_get_name(0) == preview_file, "the cursor left the code")
     assert(info.wincol > code_info.wincol, "the preview is not on the right")
+    assert(pane_text(pane):find("Rendering building :app...", 1, true), pane_text(pane))
+    assert(#calls == 0, vim.inspect(calls))
+    local first = pane_text(pane)
+    vim.wait(250)
+    assert(pane_text(pane) ~= first and pane_text(pane):find("Rendering", 1, true), "the spinner did not turn")
+
+    vim.wait(5000, function()
+        return #calls > 0
+    end)
+    info = vim.fn.getwininfo(pane)[1]
+    local placed = calls[1] and calls[1][3] or {}
+    assert(#opened == 0 and pane_text(pane) == "", vim.inspect { opened, notes, pane_text(pane) })
     assert(vim.wo[pane].winbar:find("Wide_0", 1, true), vim.wo[pane].winbar)
     assert(placed.row == info.winrow + info.winbar, vim.inspect { placed, info })
     assert(placed.col >= info.wincol and placed.col + placed.width <= info.wincol + info.width, vim.inspect(placed))
     assert(math.abs(placed.width - 4 * placed.height) <= 2, vim.inspect(placed))
 
-    -- Resizing the pane moves the picture with it.
     -- Headless Neovim has no screen to fire WinResized, so the test does.
     vim.api.nvim_win_set_width(pane, 30)
     vim.api.nvim_exec_autocmds("WinResized", {})
@@ -847,7 +862,8 @@ check(":DroidPreview shows the picture on the right and renders it again on save
     )
     calls[2] = nil
 
-    -- Saving a file of the module renders the same preview again.
+    -- Saving a file of the module renders the same preview again. The old
+    -- picture stays until the new one is ready.
     local argv, available = cli.argv, cli.is_available
     cli.argv = function(args)
         return vim.list_extend({ fake_android }, args)
@@ -856,18 +872,39 @@ check(":DroidPreview shows the picture on the right and renders it again on save
         return true
     end
     vim.fn.delete(preview_log)
+    calls = fake_img()
     vim.cmd "silent write"
-    vim.wait(5000, function()
-        return #calls >= 3
+    local function deleted()
+        return vim.iter(calls):any(function(call)
+            return call[1] == "del"
+        end)
+    end
+    assert(vim.wo[pane].winbar:find("rendering", 1, true) and not deleted(), vim.inspect { vim.wo[pane].winbar, calls })
+    vim.wait(5000, deleted)
+    vim.wait(1000, function()
+        return calls[#calls][1] == "set"
     end)
     local log = vim.uv.fs_stat(preview_log) and vim.fn.readfile(preview_log) or {}
     assert(#log == 1 and log[1]:find("--fqn=com.x.HomeKt.HomePreview ", 1, true), vim.inspect(log))
-    assert(vim.deep_equal(calls[2], { "del", 7 }) and calls[3][1] == "set", vim.inspect(calls))
+    assert(calls[#calls][1] == "set" and calls[#calls][2] == 24, vim.inspect(calls))
+    assert(not vim.wo[pane].winbar:find("rendering", 1, true), vim.wo[pane].winbar)
     assert(vim.api.nvim_win_is_valid(pane) and #vim.api.nvim_tabpage_list_wins(0) == 2, "a second pane opened")
 
-    -- Closing the pane removes the picture and stops the renders.
-    vim.api.nvim_win_close(pane, true)
+    -- A failed build replaces the picture with the reason.
+    vim.env.FAKE_PREVIEW_OUT = vim.json.encode { success = false, globalError = "exit code 1", results = {} }
+    vim.env.FAKE_PREVIEW_ERR, vim.env.FAKE_PREVIEW_EXIT = "* What went wrong:\n> No space left", "1"
+    vim.env.FAKE_PREVIEW_SLEEP = nil
+    vim.cmd "silent write"
+    vim.wait(5000, function()
+        return pane_text(pane) ~= ""
+    end)
+    assert(pane_text(pane):find("Build failed", 1, true), pane_text(pane))
+    assert(pane_text(pane):find("No space left", 1, true), pane_text(pane))
     assert(vim.deep_equal(calls[#calls], { "del", 7 }), vim.inspect(calls))
+    vim.env.FAKE_PREVIEW_ERR, vim.env.FAKE_PREVIEW_EXIT = nil, nil
+
+    -- Closing the pane stops the renders.
+    vim.api.nvim_win_close(pane, true)
     vim.fn.delete(preview_log)
     vim.cmd "silent write"
     vim.wait(300)
