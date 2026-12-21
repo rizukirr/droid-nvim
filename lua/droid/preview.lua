@@ -638,6 +638,7 @@ end
 ---@field name string what messages call it: the function, or the module when listing
 ---@field fqn string|nil the function's compiled name, nil when listing
 ---@field module string directory of the module's build script
+---@field project string|nil directory of the Gradle project's settings script
 
 --- Report a build that failed. A missing `debug` variant asks which one to use
 --- and tries again.
@@ -734,10 +735,25 @@ local function run(target, args, again, done)
     running = process
 end
 
+--- The Gradle project a file belongs to, the folder of its settings script.
+---@param file string
+---@param module string
+---@return string
+local function project_of(file, module)
+    return vim.fs.root(file, { "settings.gradle.kts", "settings.gradle" }) or module
+end
+
 local pick
+
+--- The last preview rendered, which :DroidPreview renders again away from
+--- any preview function.
+---@type droid.PreviewTarget|nil
+local last
 
 ---@param target droid.PreviewTarget
 function render(target)
+    target.project = target.project or project_of(target.file, target.module)
+    last = target
     local open_pane = pane and vim.api.nvim_win_is_valid(pane.win)
     if open_pane or require("droid.config").get().preview.layout ~= "float" and draws_images() then
         pane_loading(target)
@@ -752,6 +768,7 @@ function render(target)
         if read.not_preview then
             -- Annotated with something else, such as @OptIn.
             pane_failed(target, { "Not a preview", "Pick one from the list" })
+            last = nil
             pick(target.file, target.module)
             return
         end
@@ -809,9 +826,10 @@ function pick(file, module)
     list { file = file, name = name, module = module }
 end
 
---- Render the @Preview function at the cursor and open its picture. Anywhere
---- else in a module, ask which of its previews to render.
-function M.at_cursor()
+--- The saved file of the current buffer and its module, or nil after saying
+--- why there is none.
+---@return string? file, string? module
+local function current_module()
     if not cli.is_available() then
         vim.notify(
             "DroidPreview requires android-cli (`android` not on PATH). See :checkhealth droid.",
@@ -833,6 +851,17 @@ function M.at_cursor()
         vim.notify("No build.gradle(.kts) found above this file", vim.log.levels.ERROR)
         return
     end
+    return file, module
+end
+
+--- Render the @Preview function at the cursor and open its picture.
+--- Anywhere else, render the last one rendered in this Gradle project, and
+--- with none yet, ask which of the module's previews to render.
+function M.at_cursor()
+    local file, module = current_module()
+    if not file or not module then
+        return
+    end
     local found
     if file:match "%.kt$" then
         local text = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
@@ -840,7 +869,17 @@ function M.at_cursor()
     end
     if found and found.annotated then
         render { file = file, name = found.name, fqn = found.fqn, module = module }
+    elseif last and last.project == project_of(file, module) then
+        render(last)
     else
+        pick(file, module)
+    end
+end
+
+--- Ask which of the module's previews to render, wherever the cursor is.
+function M.list()
+    local file, module = current_module()
+    if file and module then
         pick(file, module)
     end
 end

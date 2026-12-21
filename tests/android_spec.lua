@@ -709,7 +709,7 @@ write(fake_android, {
 
 -- Runs :DroidPreview on the fixture and waits for `count` notifications or
 -- opened pictures after the first one, which says what it is doing.
-local function run_preview(env, count, row, file)
+local function run_preview(env, count, row, file, command)
     local cli = require "droid.backends.android_cli"
     local argv, available, ui_open = cli.argv, cli.is_available, vim.ui.open
     cli.argv = function(args)
@@ -729,7 +729,7 @@ local function run_preview(env, count, row, file)
     vim.fn.delete(preview_log)
     vim.cmd.edit(file or preview_file)
     vim.api.nvim_win_set_cursor(0, { row or 5, 0 })
-    vim.cmd "DroidPreview"
+    vim.cmd(command or "DroidPreview")
     vim.wait(5000, function()
         return #opened + #notes - 1 >= count
     end)
@@ -949,7 +949,7 @@ check(":DroidPreview says why there is no picture", function()
     assert(notified "not a valid command" and notified "android update", vim.inspect(notes))
 end)
 
-check(":DroidPreview lists the module's previews when the cursor is not in one", function()
+check(":DroidPreviewList lists the module's previews wherever the cursor is", function()
     local listed = vim.json.encode {
         success = true,
         previews = {
@@ -962,7 +962,7 @@ check(":DroidPreview lists the module's previews when the cursor is not in one",
     answers["Select preview to render:"] = "com.x.Outer$Inner.Deep"
     local script = vim.fs.joinpath(preview_project, "app/build.gradle.kts")
     for _, file in ipairs { preview_file, script } do
-        local opened, calls = run_preview(env, 2, 1, file)
+        local opened, calls = run_preview(env, 2, 1, file, "DroidPreviewList")
         assert(vim.deep_equal(opened, { "/out/Deep_0.png" }), vim.inspect { opened, notes })
         assert(vim.deep_equal(selects[1].items, { "com.x.HomeKt.HomePreview", "com.x.Outer$Inner.Deep" }))
         assert(#calls == 2 and calls[1]:find("/app preview list ", 1, true), vim.inspect(calls))
@@ -979,8 +979,26 @@ check(":DroidPreview lists the module's previews when the cursor is not in one",
     end)
     assert(#selects == 1 and #vim.fn.readfile(preview_log) == 2 and not notified "failed", vim.inspect(notes))
 
-    local _, empty = run_preview({ LIST = vim.json.encode { success = true, previews = {} } }, 1, 1)
+    local _, empty =
+        run_preview({ LIST = vim.json.encode { success = true, previews = {} } }, 1, 5, nil, "DroidPreviewList")
     assert(#empty == 1 and #selects == 0 and notified "No @Preview functions in app", vim.inspect(notes))
+end)
+
+check(":DroidPreview away from a preview renders the last one of the project", function()
+    local env = { OUT = rendered "/out/HomePreview_0.png", LIST = vim.json.encode { success = true, previews = {} } }
+    run_preview(env, 1)
+    local opened, calls = run_preview(env, 1, 1)
+    assert(#opened == 1 and #selects == 0, vim.inspect { opened, notes, selects })
+    assert(#calls == 1 and calls[1]:find("--fqn=com.x.HomeKt.HomePreview ", 1, true), vim.inspect(calls))
+
+    -- Another Gradle project has its own previews.
+    local other = vim.fs.joinpath(root, "other")
+    write(vim.fs.joinpath(other, "settings.gradle.kts"), { "" })
+    write(vim.fs.joinpath(other, "app/build.gradle.kts"), { "" })
+    local other_file = vim.fs.joinpath(other, "app/src/main/kotlin/Other.kt")
+    write(other_file, { "package com.y", "", "fun other() {}" })
+    _, calls = run_preview(env, 1, 1, other_file)
+    assert(#calls == 1 and calls[1]:find("/app preview list ", 1, true), vim.inspect(calls))
 end)
 
 check(":DroidPreview asks for a variant when there is no debug one, then remembers it", function()
