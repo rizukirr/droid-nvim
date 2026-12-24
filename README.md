@@ -274,7 +274,6 @@ These ask a running Android Studio, Quail 2+ with the project open and synced, t
 | `:DroidDeclaration [symbol]` | Jump to a declaration through Studio's index |
 | `:DroidUsages [symbol]` | List usages in the quickfix list through Studio's index |
 | `:DroidVersions [ids...]` | Latest versions, e.g. `androidx.compose.ui:ui agp kotlin`, or the dependency on the line |
-| `:DroidStudioOpen` | Open the current file in Studio |
 
 With `XDG_CONFIG_HOME` set, droid points the CLI at the folder where Studio registers itself, and the CLI installs a copy there the first time (about 160 MB).
 
