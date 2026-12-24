@@ -3,24 +3,10 @@
 --- from the project's files instead.
 
 local lsp_client = require "droid.lsp.client"
+local popup = require "droid.popup"
 local resources = require "droid.resources"
 
 local M = {}
-
----@param title string
----@param items table[]
-local function to_quickfix(title, items)
-    vim.fn.setqflist({}, " ", { title = title, items = items })
-    vim.cmd "botright copen"
-end
-
----@param item table
-local function jump(item)
-    vim.cmd "normal! m'" -- so <C-o> comes back
-    vim.cmd.edit(vim.fn.fnameescape(item.filename))
-    vim.api.nvim_win_set_cursor(0, { item.lnum, 0 })
-    vim.cmd "normal! ^"
-end
 
 ---@param symbol string
 ---@param what string
@@ -147,8 +133,8 @@ local function find(symbol, on_resource, on_cursor, on_name)
     end
 end
 
---- Jump to where a symbol is declared. Several declarations go to the quickfix
---- list.
+--- Jump to where a symbol is declared. Several declarations show in a list at the
+--- cursor.
 ---@param symbol? string defaults to what is under the cursor
 function M.declaration(symbol)
     local function show(client, label, locations)
@@ -157,17 +143,15 @@ function M.declaration(symbol)
         elseif #locations == 1 then
             vim.lsp.util.show_document(locations[1], client.offset_encoding, { focus = true })
         else
-            to_quickfix("Declarations of " .. label, vim.lsp.util.locations_to_items(locations, client.offset_encoding))
+            popup.show("Declarations of " .. label, vim.lsp.util.locations_to_items(locations, client.offset_encoding))
         end
     end
     find(symbol, function(root, resource, label)
         local items = resources.declarations(root, resource)
         if #items == 0 then
             vim.notify("No declaration of " .. label .. " found", vim.log.levels.WARN)
-        elseif #items == 1 then
-            jump(items[1])
         else
-            to_quickfix("Declarations of " .. label, items)
+            popup.show("Declarations of " .. label, items)
         end
     end, function(client, params, label)
         request(client, "textDocument/definition", params, function(result)
@@ -192,7 +176,7 @@ function M.declaration(symbol)
     end)
 end
 
---- List every place a symbol is used in the quickfix list.
+--- List every place a symbol is used at the cursor, or jump to a lone one.
 ---@param symbol? string defaults to what is under the cursor
 function M.usages(symbol)
     local function references(client, params, label)
@@ -202,7 +186,7 @@ function M.usages(symbol)
                 nothing_found(label, "usages")
                 return
             end
-            to_quickfix("Usages of " .. label, vim.lsp.util.locations_to_items(result, client.offset_encoding))
+            popup.show("Usages of " .. label, vim.lsp.util.locations_to_items(result, client.offset_encoding))
         end)
     end
     find(
@@ -213,7 +197,7 @@ function M.usages(symbol)
                 vim.notify("No usages of " .. label .. " found", vim.log.levels.WARN)
                 return
             end
-            to_quickfix("Usages of " .. label, items)
+            popup.show("Usages of " .. label, items)
         end,
         references,
         function(client, name)

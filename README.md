@@ -273,8 +273,10 @@ None of these need Android Studio.
 | `:DroidLint` | Check all Kotlin code of the project with kotlin-lsp, into the quickfix list |
 | `:DroidLint android` | Run Android Lint on the current file's module through Gradle, into the quickfix list |
 | `:DroidDeclaration [symbol]` | Jump to the declaration of a symbol, or of a resource such as `R.string.title` or `@string/title` |
-| `:DroidUsages [symbol]` | List the usages of a symbol or a resource across modules in the quickfix list |
+| `:DroidUsages [symbol]` | List the usages of a symbol or a resource across modules at the cursor |
 | `:DroidVersions [ids...]` | Latest versions, e.g. `androidx.compose.ui:ui agp kotlin`, or the dependency on the line |
+
+Usages, and several declarations, show in a small list at the cursor. Enter or a click jumps to the item, `<C-q>` moves the list to quickfix, and `q` or `<Esc>` closes it. With a single result droid jumps right away.
 
 kotlin-lsp has to finish importing the project first, which can take minutes the first time. `:DroidLint` needs kotlin-lsp 271.4960.0 or newer.
 

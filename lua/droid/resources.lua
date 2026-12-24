@@ -117,7 +117,10 @@ function M.declarations(root, resource)
         local folder, name = path:gsub("\\", "/"):match "/res/([^/]+)/([^/]+)$"
         local kind = folder and folder:match "^[^-]+"
         local function add(line, lnum)
-            table.insert(items, { filename = path, lnum = lnum, col = 1, text = vim.trim(line), folder = folder })
+            table.insert(
+                items,
+                { filename = path, lnum = lnum, col = line:find "%S" or 1, text = vim.trim(line), folder = folder }
+            )
         end
         if kind == resource.type and name:match "^[^.]+" == resource.name then
             add(name, 1)
