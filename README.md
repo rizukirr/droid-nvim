@@ -222,6 +222,20 @@ Gradle runs in the droid panel, which opens again when a task fails. Errors from
 
 droid warns when an emulator has not booted after 3 minutes. A broken snapshot can cause that, and `:DroidEmulator cold` gets past it with apps and data kept.
 
+### Images
+
+| Command | Description |
+| --- | --- |
+| `:DroidImagePicker` | Pick an image in the system file dialog and add it to a module's `res/drawable` |
+
+A project with several modules asks which one gets the image, listing those that `settings.gradle(.kts)` includes. The folder is created when missing, the file name becomes a valid resource name such as `my_icon`, and a taken name asks for another one.
+
+For an SVG, droid offers to convert it to a vector drawable. It runs the converter behind Android Studio's Vector Asset tool, from the SDK's `cmdline-tools`, so Studio is not needed but a JDK is. An SVG kept as it is goes to `res/raw`, because Gradle rejects it in `res/drawable`.
+
+For a PNG or JPEG, droid asks whether to put it in `res/drawable` as it is or to create density images. These need a JDK. The original goes to `drawable-xxxhdpi`, and smaller versions go to `-xxhdpi`, `-xhdpi`, `-hdpi` and `-mdpi`, so export it at 4x: a 192 px icon shows at 48 dp. WebP, AVIF, GIF, BMP and nine-patch files are saved as they are.
+
+The dialog needs `zenity` or `kdialog` on Linux. Without one, droid asks for the path.
+
 ### Logcat
 
 | Command | Description |

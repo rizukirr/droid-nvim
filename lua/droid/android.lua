@@ -14,7 +14,7 @@ local SYNC_TIMEOUT_MS = 10000
 M.boot_timeout_ms = 180000
 
 -- Locate the project root: the nearest settings script, else gradlew.
-local function find_project_root()
+function M.find_project_root()
     local cwd = vim.fn.getcwd()
     return vim.fs.root(cwd, { "settings.gradle", "settings.gradle.kts" }) or vim.fs.root(cwd, "gradlew")
 end
@@ -50,7 +50,7 @@ vim.api.nvim_create_autocmd("BufWritePost", {
 --- directories such as .gradle and .git.
 ---@param root string
 ---@return string[]
-local function build_scripts(root)
+function M.build_scripts(root)
     local found = {}
     for rel, kind in
         vim.fs.dir(root, {
@@ -75,7 +75,7 @@ end
 -- project root, preferring modules that apply `com.android.application`, and
 -- caches that result per project root.
 function M.find_application_id()
-    local root = find_project_root() or vim.fn.getcwd()
+    local root = M.find_project_root() or vim.fn.getcwd()
 
     local gradle = require "droid.gradle"
     local output = gradle.find_variant_output(root, gradle.selected_variant)
@@ -89,7 +89,7 @@ function M.find_application_id()
 
     local fallback = nil
 
-    for _, path in ipairs(build_scripts(root)) do
+    for _, path in ipairs(M.build_scripts(root)) do
         local file = io.open(path, "r")
         if file then
             local content = file:read "*all"
