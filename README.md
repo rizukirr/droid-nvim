@@ -226,9 +226,9 @@ droid warns when an emulator has not booted after 3 minutes. A broken snapshot c
 
 | Command | Description |
 | --- | --- |
-| `:DroidImagePicker` | Pick an image in the system file dialog and add it to a module's `res/drawable` |
+| `:DroidImagePicker` | Pick one or more images in the system file dialog and add them to a module's `res/drawable` |
 
-A project with several modules asks which one gets the image, listing those that `settings.gradle(.kts)` includes. The folder is created when missing, the file name becomes a valid resource name such as `my_icon`, and a taken name asks for another one.
+A project with several modules asks which one gets the image, listing those that `settings.gradle(.kts)` includes. The folder is created when missing, the file name becomes a valid resource name such as `my_icon`, and a taken name asks for another one. With several images picked, each question is asked once for all of them. Dismissing a name prompt skips only that image.
 
 For an SVG, droid offers to convert it to a vector drawable. It runs the converter behind Android Studio's Vector Asset tool, from the SDK's `cmdline-tools`, so Studio is not needed but a JDK is. An SVG kept as it is goes to `res/raw`, because Gradle rejects it in `res/drawable`.
 

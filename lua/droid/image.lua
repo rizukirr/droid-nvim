@@ -1,4 +1,4 @@
---- :DroidImagePicker: pick an image in the system's file dialog and add it to
+--- :DroidImagePicker: pick images in the system's file dialog and add them to
 --- a module's resources. An SVG can be converted to a vector drawable on the
 --- way, with the converter Android Studio uses, from the SDK's cmdline-tools. A
 --- PNG or JPEG can be scaled down for each screen density.
@@ -180,7 +180,7 @@ end
 --- existing resource is never overwritten.
 ---@param dir string
 ---@param name string
----@param callback fun(name: string) not called when the prompt is dismissed
+---@param callback fun(name: string|nil) nil when the prompt is dismissed
 local function free_name(dir, name, callback)
     if not is_taken(dir, name) then
         callback(name)
@@ -196,6 +196,8 @@ local function free_name(dir, name, callback)
         vim.ui.input({ prompt = name .. " already exists, save as: ", default = name .. "_" .. n }, function(answer)
             if answer and vim.trim(answer) ~= "" then
                 free_name(dir, M._resource_name(answer), callback)
+            else
+                callback(nil)
             end
         end)
     end)
@@ -222,11 +224,12 @@ end
 ---@param options string[] for java itself
 ---@param args string[]
 ---@param what string what failed, for the message
----@param callback fun(stdout: string, stderr: string) not called on failure, which is notified
+---@param callback fun(stdout: string|nil, stderr: string|nil) nil on failure, which is notified
 local function run_java(program, options, args, what, callback)
     local java = require("droid.lsp.shared.jre").find_java(require("droid.config").get().lsp.jre_path)
     if not java then
         fail(what .. ": this needs a JDK. Install one, or set $JAVA_HOME")
+        callback(nil)
         return
     end
     local source = vim.api.nvim_get_runtime_file("java/" .. program, false)[1]
@@ -236,6 +239,7 @@ local function run_java(program, options, args, what, callback)
             local messages = vim.trim(result.stderr or "")
             if result.code ~= 0 or (result.stdout or "") == "" then
                 fail(what .. ": " .. (messages ~= "" and messages or "java failed"))
+                callback(nil)
                 return
             end
             callback(result.stdout, messages)
@@ -245,11 +249,12 @@ end
 
 --- Convert an SVG to vector drawable XML.
 ---@param svg string
----@param callback fun(xml: string, warnings: string)
+---@param callback fun(xml: string|nil, warnings: string|nil) nil on failure, which is notified
 local function convert(svg, callback)
     local jar = M.converter_jar()
     if not jar then
         fail "Converting an SVG needs the Android SDK command-line tools. Install them with :DroidSdk install cmdline-tools/latest"
+        callback(nil)
         return
     end
     run_java("SvgToVector.java", { "-cp", jar }, { svg }, "SVG not converted", callback)
@@ -259,39 +264,73 @@ end
 ---@param image string
 ---@param res string
 ---@param file string name with extension
-local function save_densities(image, res, file)
+---@param done fun(message: string|nil) what was saved, nil on failure
+local function save_densities(image, res, file, done)
     run_java("DensityImages.java", {}, { image, res, file }, "Density images not created", function(size)
         local where = vim.fs.joinpath(vim.fn.fnamemodify(res, ":."), "drawable-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}", file)
-        vim.notify(("Saved %s, %s dp"):format(where, size), vim.log.levels.INFO)
+        done(size and ("Saved %s, %s dp"):format(where, size))
     end)
 end
 
 ---@param dir string
 ---@param file string name with extension
 ---@param write fun(path: string): boolean?, string? writes the file, or returns the error
----@param warnings? string
-local function save(dir, file, write, warnings)
+---@return string|nil message what was saved, nil on failure, which is notified
+local function save(dir, file, write)
     vim.fn.mkdir(dir, "p")
     local path = vim.fs.joinpath(dir, file)
     local ok, err = write(path)
     if not ok then
         fail(("Could not save %s: %s"):format(path, err))
-        return
+        return nil
     end
-    local message = "Saved " .. vim.fn.fnamemodify(path, ":.")
-    if warnings and warnings ~= "" then
-        vim.notify(message .. ", but parts of the SVG did not convert:\n" .. warnings, vim.log.levels.WARN)
-    else
-        vim.notify(message, vim.log.levels.INFO)
-    end
+    return "Saved " .. vim.fn.fnamemodify(path, ":.")
 end
 
---- Ask for the module when there are several, then put the image in it.
----@param image string
+---@class droid.ImageJob
+---@field image string
+---@field folder "drawable"|"raw"
+---@field how "copy"|"vector"|"densities"
+
+--- Put one image in a module.
+---@param job droid.ImageJob
+---@param module { path: string, dir: string }
+---@param done fun(message: string|nil, warned: boolean|nil) nil when it was not saved
+local function add_one(job, module, done)
+    local dir = vim.fs.joinpath(res_dir(module.dir), job.folder)
+    local stem, ext = M._split(job.image)
+    free_name(dir, M._resource_name(stem), function(name)
+        if not name then
+            done(nil)
+        elseif job.how == "densities" then
+            save_densities(job.image, vim.fs.dirname(dir), name .. "." .. ext, done)
+        elseif job.how == "vector" then
+            convert(job.image, function(xml, warnings)
+                local message = xml
+                    and save(dir, name .. ".xml", function(path)
+                        local file, err = io.open(path, "wb")
+                        if not file then
+                            return nil, err
+                        end
+                        local ok, write_err = file:write(xml)
+                        file:close()
+                        return ok ~= nil, write_err
+                    end)
+                local warned = message and warnings ~= ""
+                done(warned and message .. ", but parts of the SVG did not convert:\n" .. warnings or message, warned)
+            end)
+        else
+            done(save(dir, name .. "." .. ext, function(path)
+                return vim.uv.fs_copyfile(job.image, path, { excl = true })
+            end))
+        end
+    end)
+end
+
+--- Ask for the module when there are several, then put the images in it.
+---@param jobs droid.ImageJob[]
 ---@param root string
----@param folder "drawable"|"raw"
----@param how "copy"|"vector"|"densities"
-local function add(image, root, folder, how)
+local function add(jobs, root)
     local modules = M._modules(root)
     if #modules == 0 then
         fail("No Gradle module found in " .. root)
@@ -301,29 +340,23 @@ local function add(image, root, folder, how)
         if not module then
             return
         end
-        local dir = vim.fs.joinpath(res_dir(module.dir), folder)
-        local stem, ext = M._split(image)
-        free_name(dir, M._resource_name(stem), function(name)
-            if how == "densities" then
-                save_densities(image, vim.fs.dirname(dir), name .. "." .. ext)
-            elseif how == "vector" then
-                convert(image, function(xml, warnings)
-                    save(dir, name .. ".xml", function(path)
-                        local file, err = io.open(path, "wb")
-                        if not file then
-                            return nil, err
-                        end
-                        local ok, write_err = file:write(xml)
-                        file:close()
-                        return ok ~= nil, write_err
-                    end, warnings)
+        local saved, level = {}, vim.log.levels.INFO
+        -- One at a time: each name is checked against the images before it.
+        local function step(i)
+            if jobs[i] then
+                add_one(jobs[i], module, function(message, warned)
+                    table.insert(saved, message)
+                    level = warned and vim.log.levels.WARN or level
+                    step(i + 1)
                 end)
-            else
-                save(dir, name .. "." .. ext, function(path)
-                    return vim.uv.fs_copyfile(image, path, { excl = true })
-                end)
+            elseif #jobs == 1 and saved[1] then
+                vim.notify(saved[1], level)
+            elseif #jobs > 1 then
+                table.insert(saved, 1, ("Added %d of %d images to %s"):format(#saved, #jobs, module.path))
+                vim.notify(table.concat(saved, "\n"), level)
             end
-        end)
+        end
+        step(1)
     end
     if #modules == 1 then
         add_to(modules[1])
@@ -331,7 +364,8 @@ local function add(image, root, folder, how)
     end
     vim.schedule(function()
         vim.ui.select(modules, {
-            prompt = "Select module for the image:",
+            prompt = #jobs == 1 and "Select module for the image:"
+                or ("Select module for the %d images:"):format(#jobs),
             format_item = function(module)
                 return module.path
             end,
@@ -339,8 +373,8 @@ local function add(image, root, folder, how)
     end)
 end
 
---- Command that opens the system's file dialog and prints the picked path, or
---- nil when there is none, such as over SSH.
+--- Command that opens the system's file dialog and prints the picked paths,
+--- one per line, or nil when there is none, such as over SSH.
 ---@return string[]|nil
 local function dialog_command()
     local extensions = vim.list_extend({ "svg" }, DRAWABLE)
@@ -351,7 +385,7 @@ local function dialog_command()
     if vim.fn.has "win32" == 1 then
         local script = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; "
             .. "$d = New-Object System.Windows.Forms.OpenFileDialog; $d.Filter = 'Images|%s'; "
-            .. "if ($d.ShowDialog() -eq 'OK') { $d.FileName } else { exit 1 }"
+            .. "$d.Multiselect = $true; if ($d.ShowDialog() -eq 'OK') { $d.FileNames } else { exit 1 }"
         return { "powershell", "-NoProfile", "-STA", "-Command", script:format(table.concat(patterns, ";")) }
     end
     if vim.fn.has "mac" == 1 then
@@ -361,7 +395,17 @@ local function dialog_command()
         return {
             "osascript",
             "-e",
-            'POSIX path of (choose file with prompt "Select an image" of type {"public.image"})',
+            'set picked to choose file with prompt "Select images" of type {"public.image"} with multiple selections allowed',
+            "-e",
+            'set out to ""',
+            "-e",
+            "repeat with f in picked",
+            "-e",
+            "set out to out & POSIX path of f & linefeed",
+            "-e",
+            "end repeat",
+            "-e",
+            "return out",
         }
     end
     if not vim.env.DISPLAY and not vim.env.WAYLAND_DISPLAY then
@@ -370,23 +414,31 @@ local function dialog_command()
     -- Both match case-sensitively, and cameras write .JPG.
     local filter = table.concat(patterns, " ") .. " " .. table.concat(patterns, " "):upper()
     if vim.fn.executable "zenity" == 1 then
-        return { "zenity", "--file-selection", "--title=Select an image", "--file-filter=Images | " .. filter }
+        return {
+            "zenity",
+            "--file-selection",
+            "--multiple",
+            "--separator=\n",
+            "--title=Select images",
+            "--file-filter=Images | " .. filter,
+        }
     end
     if vim.fn.executable "kdialog" == 1 then
-        return { "kdialog", "--getopenfilename", vim.fn.expand "~", "Images (" .. filter .. ")" }
+        local images = "Images (" .. filter .. ")"
+        return { "kdialog", "--multiple", "--separate-output", "--getopenfilename", vim.fn.expand "~", images }
     end
     return nil
 end
 
---- Let the user pick a file: in the system's dialog, or by typing its path
+--- Let the user pick files: in the system's dialog, or by typing one path
 --- where there is no dialog.
----@param callback fun(path: string) not called when the user cancels
-local function pick_file(callback)
+---@param callback fun(paths: string[]) not called when the user cancels
+local function pick_files(callback)
     local function ask()
         vim.ui.input({ prompt = "Image: ", completion = "file" }, function(answer)
             answer = answer and vim.trim(answer) or ""
             if answer ~= "" then
-                callback(vim.fs.normalize(vim.fn.fnamemodify(answer, ":p")))
+                callback { vim.fs.normalize(vim.fn.fnamemodify(answer, ":p")) }
             end
         end)
     end
@@ -397,9 +449,12 @@ local function pick_file(callback)
     end
     vim.system(cmd, { text = true }, function(result)
         vim.schedule(function()
-            local path = (result.stdout or ""):gsub("[\r\n]+$", "")
-            if result.code == 0 and path ~= "" then
-                callback(vim.fs.normalize(path))
+            local paths = {}
+            for path in (result.stdout or ""):gmatch "[^\r\n]+" do
+                table.insert(paths, vim.fs.normalize(path))
+            end
+            if result.code == 0 and #paths > 0 then
+                callback(paths)
             elseif result.code ~= 0 and result.code ~= 1 then
                 -- 1 is the user cancelling.
                 ask()
@@ -408,7 +463,27 @@ local function pick_file(callback)
     end)
 end
 
---- Pick an image and add it to a module's resources.
+--- Ask one question about `count` images, or none when there are no such images.
+---@param count integer
+---@param prompt string
+---@param choices string[]
+---@param callback fun(choice: string|nil) not called when the question is dismissed
+local function ask_about(count, prompt, choices, callback)
+    if count == 0 then
+        callback(nil)
+        return
+    end
+    vim.schedule(function()
+        vim.ui.select(choices, { prompt = prompt }, function(choice)
+            if choice then
+                callback(choice)
+            end
+        end)
+    end)
+end
+
+--- Pick images and add them to a module's resources. Each question is asked
+--- once and answers for every picked image it applies to.
 function M.pick()
     local root = vim.fs.root(0, SETTINGS_FILES) or android.find_project_root()
     if not root then
@@ -416,39 +491,58 @@ function M.pick()
         return
     end
     root = vim.fs.normalize(root)
-    pick_file(function(image)
-        local stat = vim.uv.fs_stat(image)
-        if not stat or stat.type ~= "file" then
-            fail("Not a file: " .. image)
+    pick_files(function(images)
+        local jobs, svgs, scalable = {}, {}, {}
+        for _, image in ipairs(images) do
+            local stat = vim.uv.fs_stat(image)
+            local _, ext = M._split(image)
+            local job = { image = image, folder = "drawable", how = "copy" }
+            if not stat or stat.type ~= "file" then
+                fail("Not a file: " .. image)
+            elseif ext == "svg" then
+                table.insert(svgs, job)
+                table.insert(jobs, job)
+            elseif ext == "png" or ext == "jpg" or ext == "jpeg" then
+                table.insert(scalable, job)
+                table.insert(jobs, job)
+            elseif ext == "9.png" or vim.tbl_contains(DRAWABLE, ext) then
+                -- The JDK cannot scale these, or scaling would break them.
+                table.insert(jobs, job)
+            else
+                fail(
+                    ("%s: Android has no drawable of type .%s. Pick one of: svg, %s"):format(
+                        vim.fs.basename(image),
+                        ext,
+                        table.concat(DRAWABLE, ", ")
+                    )
+                )
+            end
+        end
+        if #jobs == 0 then
             return
         end
-        local _, ext = M._split(image)
-        if ext == "svg" then
-            -- Gradle rejects an SVG in res/drawable, so one that stays as it
-            -- is goes to res/raw, where image libraries can load it.
-            local vector = "Convert to vector XML (res/drawable)"
-            local keep = "Keep as SVG (res/raw)"
-            vim.ui.select({ vector, keep }, { prompt = "Convert this SVG?" }, function(choice)
-                if choice then
-                    add(image, root, choice == vector and "drawable" or "raw", choice == vector and "vector" or "copy")
-                end
-            end)
-        elseif ext == "png" or ext == "jpg" or ext == "jpeg" then
+
+        -- Gradle rejects an SVG in res/drawable, so one that stays as it is
+        -- goes to res/raw, where image libraries can load it.
+        local vector = "Convert to vector XML (res/drawable)"
+        local keep = "Keep as SVG (res/raw)"
+        local convert_prompt = #svgs == 1 and "Convert this SVG?" or ("Convert these %d SVGs?"):format(#svgs)
+        ask_about(#svgs, convert_prompt, { vector, keep }, function(svg_choice)
+            for _, job in ipairs(svgs) do
+                job.folder = svg_choice == vector and "drawable" or "raw"
+                job.how = svg_choice == vector and "vector" or "copy"
+            end
             local as_is = "Put as is (res/drawable)"
             local densities = "Create density images (res/drawable-mdpi to -xxxhdpi)"
-            vim.ui.select({ as_is, densities }, { prompt = "How to add this image?" }, function(choice)
-                if choice then
-                    add(image, root, "drawable", choice == densities and "densities" or "copy")
+            local add_prompt = #scalable == 1 and "How to add this image?"
+                or ("How to add these %d PNG/JPEG images?"):format(#scalable)
+            ask_about(#scalable, add_prompt, { as_is, densities }, function(choice)
+                for _, job in ipairs(scalable) do
+                    job.how = choice == densities and "densities" or "copy"
                 end
+                add(jobs, root)
             end)
-        elseif ext == "9.png" or vim.tbl_contains(DRAWABLE, ext) then
-            -- The JDK cannot scale these, or scaling would break them.
-            add(image, root, "drawable", "copy")
-        else
-            fail(
-                ("Android has no drawable of type .%s. Pick one of: svg, %s"):format(ext, table.concat(DRAWABLE, ", "))
-            )
-        end
+        end)
     end)
 end
 

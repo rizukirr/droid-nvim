@@ -1134,7 +1134,8 @@ write(vim.fs.joinpath(fake_bin, "bin", "java"), {
 
 --- Run :DroidImagePicker on a picture until it has notified or, when nothing
 --- is to be said, for a moment.
-local function pick_image(name, module, content)
+---@param paths? string[] pick these files at once instead of `name`
+local function pick_image(name, module, content, paths)
     local picture = name and vim.fs.joinpath(pictures, name) or nil
     if picture then
         write(picture, { content or name })
@@ -1146,13 +1147,13 @@ local function pick_image(name, module, content)
     end
     local saved = { path = vim.env.PATH, display = vim.env.DISPLAY, java = vim.env.JAVA_HOME }
     vim.env.PATH, vim.env.DISPLAY = fake_bin .. ":" .. saved.path, ":0"
-    vim.env.JAVA_HOME, vim.env.FAKE_IMAGE = fake_bin, picture
+    vim.env.JAVA_HOME, vim.env.FAKE_IMAGE = fake_bin, paths and table.concat(paths, "\n") or picture
     vim.cmd "enew"
     vim.cmd.cd(image_project)
     notes, selects = {}, {}
     vim.cmd "DroidImagePicker"
-    vim.wait(picture and 3000 or 200, function()
-        return #notes > 0
+    vim.wait((picture or paths) and 3000 or 200, function()
+        return #notes > (paths and 1 or 0)
     end, 10)
     vim.env.PATH, vim.env.DISPLAY, vim.env.JAVA_HOME = saved.path, saved.display, saved.java
 end
@@ -1297,6 +1298,41 @@ check(":DroidImagePicker creates density images", function()
     -- A format the JDK cannot scale is saved without the question.
     pick_image("photo.webp", ":app")
     assert(#selects == 1 and saved_image "app/src/main/res/drawable/photo.webp", vim.inspect(selects))
+end)
+
+check(":DroidImagePicker adds several images, asking each question once", function()
+    local java = vim.fs.joinpath(fake_bin, "bin", "java")
+    write(java, { "#!/bin/sh", 'printf "<vector/>"' }, true)
+    local names = { "Multi.png", "one.svg", "multi.webp", "clip.mp4", "two.svg", "skip.jpg", "last.gif" }
+    local paths = {}
+    for i, name in ipairs(names) do
+        paths[i] = vim.fs.joinpath(pictures, name)
+        write(paths[i], { name })
+    end
+    write(vim.fs.joinpath(image_project, "app/src/main/res/drawable/skip.png"), { "old" })
+    answers["Convert these 2 SVGs?"] = "Convert to vector XML (res/drawable)"
+    answers["How to add these 2 PNG/JPEG images?"] = "Put as is (res/drawable)"
+    answers["Select module for the 6 images:"] = function(items)
+        return items[1]
+    end
+    local input, prompts = vim.ui.input, {}
+    vim.ui.input = function(opts, on_answer)
+        table.insert(prompts, opts.default)
+        -- skip.jpg is taken, and its prompt is dismissed.
+        on_answer(opts.default ~= "skip_2" and opts.default or nil)
+    end
+    pick_image(nil, ":app", nil, paths)
+    vim.ui.input = input
+
+    local res = "app/src/main/res/drawable/"
+    assert(#selects == 3, vim.inspect(selects))
+    assert(saved_image(res .. "multi.png") == "Multi.png", vim.inspect(notes))
+    assert(saved_image(res .. "multi_2.webp") == "multi.webp", "a picked image overwrote another")
+    assert(vim.deep_equal(prompts, { "multi_2", "skip_2" }), vim.inspect(prompts))
+    assert(saved_image(res .. "one.xml") and saved_image(res .. "two.xml"), vim.inspect(notes))
+    assert(saved_image(res .. "skip.png") == "old" and not saved_image(res .. "skip_2.jpg"))
+    assert(saved_image(res .. "last.gif"), "a dismissed name stopped the images after it")
+    assert(notified "clip.mp4: Android has no drawable" and notified "Added 5 of 6 images to :app", vim.inspect(notes))
 end)
 
 check("DensityImages.java scales an image for each density", function()
