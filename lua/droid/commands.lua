@@ -291,7 +291,7 @@ function M.setup_commands()
 
     vim.api.nvim_create_user_command("DroidImagePicker", function()
         require("droid.image").pick()
-    end, { desc = "Pick an image and add it to a module's resources, converting an SVG to a vector drawable" })
+    end, { desc = "Pick images and add them to a module's resources, converting SVGs to vector drawables" })
 
     -- Android Studio features, through android-cli. Studio must be running
     -- with the project open.
