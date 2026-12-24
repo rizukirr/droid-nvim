@@ -139,7 +139,7 @@ return { jre_path = "/usr/lib/jvm/java-21", jdk_for_symbol_resolution = "/usr/li
 
 `:DroidPreview` renders the `@Preview` function under the cursor with android-cli. No device and no Android Studio are needed. Save the file first, since the module is built from disk.
 
-On Neovim 0.13+ in a terminal with the kitty graphics protocol (kitty, Ghostty, WezTerm and others), a window opens on the right with a spinner, then shows the picture. Each save in the module renders it again, and the old picture stays until the new one is ready. A failed build shows the reason in the window and the errors in the quickfix list. `q` closes the window. `layout = "float"` uses a popup instead, and other terminals or `in_editor = false` open the system image viewer.
+On Neovim 0.13+ in a terminal with the kitty graphics protocol (kitty, Ghostty, WezTerm and others), a window opens on the right with a spinner, then shows the picture. Each save in the module renders it again, and the old picture stays until the new one is ready. A failed build shows the reason in the window and the errors in the quickfix list. `q` or `:DroidPreviewHide` closes the window, and `:DroidPreviewShow` brings it back as it was, without rendering. While it is hidden, saving does not render either. `layout = "float"` uses a popup instead, and other terminals or `in_editor = false` open the system image viewer.
 
 Away from a preview function, `:DroidPreview` renders the last preview of the project, so it works from any file. `:DroidPreviewList` picks from the module's previews. Custom annotations such as `@PreviewLightDark` work, and a module without a `debug` variant asks for one. The CLI keeps a renderer running for 10 minutes after the last render, `android preview release` stops it.
 
@@ -240,6 +240,7 @@ droid warns when an emulator has not booted after 3 minutes. A broken snapshot c
 | --- | --- |
 | `:DroidPreview` | Render the Compose preview at the cursor, or the last one, see [Compose previews](#compose-previews) |
 | `:DroidPreviewList` | Pick one of the module's previews to render |
+| `:DroidPreviewHide`, `:DroidPreviewShow` | Hide the preview, or show it again without rendering |
 | `:DroidScreenshot [path]` | Capture the device screen and open it. `!` labels the UI elements |
 | `:DroidLayout` | Show the UI tree of the device screen as JSON. `!` includes hidden elements |
 | `:DroidDocs <query>` | Search the Android Knowledge Base and open a result |

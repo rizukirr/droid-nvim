@@ -277,6 +277,14 @@ function M.setup_commands()
         require("droid.preview").list()
     end, { desc = "Pick one of the module's Compose previews to render" })
 
+    vim.api.nvim_create_user_command("DroidPreviewHide", function()
+        require("droid.preview").hide()
+    end, { desc = "Hide the preview" })
+
+    vim.api.nvim_create_user_command("DroidPreviewShow", function()
+        require("droid.preview").show()
+    end, { desc = "Show the hidden preview again, without rendering it" })
+
     -- Android Studio features, through android-cli. Studio must be running
     -- with the project open.
     local studio = require "droid.studio"
