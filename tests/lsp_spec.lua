@@ -1434,3 +1434,71 @@ check("a stopped debug run closes its session and notifies nothing", function()
     panel.run_task, gradle.find_gradlew, vim.notify = run_task, find_gradlew, notify
     assert(#messages == 0, vim.inspect(messages))
 end)
+
+check(":DroidImports adds the missing imports first, when the server can", function()
+    local function commands_with(kinds)
+        local sent = {}
+        local server = fake_server { codeActionProvider = { codeActionKinds = kinds }, executeCommandProvider = {} }
+        local buf = vim.api.nvim_create_buf(true, false)
+        vim.api.nvim_set_current_buf(buf)
+        vim.bo[buf].filetype = "kotlin"
+        local id = vim.lsp.start({
+            name = "kotlin_ls",
+            cmd = function(dispatchers)
+                local rpc = server(dispatchers)
+                local request = rpc.request
+                rpc.request = function(method, params, callback)
+                    if method == "workspace/executeCommand" then
+                        table.insert(sent, params.command)
+                    end
+                    return request(method, params, callback)
+                end
+                return rpc
+            end,
+        }, { bufnr = buf })
+        vim.wait(2000, function()
+            return #vim.lsp.get_clients { bufnr = buf, name = "kotlin_ls" } > 0
+        end)
+        vim.cmd "DroidImports"
+        vim.wait(2000, function()
+            return sent[#sent] == "kotlin.organize.imports"
+        end)
+        vim.lsp.get_client_by_id(id):stop(true)
+        vim.wait(2000, function()
+            return vim.lsp.get_client_by_id(id) == nil
+        end)
+        return sent
+    end
+    require("droid.lsp.commands").setup()
+    local sent = commands_with { "source.organizeImports", "source.addMissingImports" }
+    assert(vim.deep_equal(sent, { "kotlin.add.missing.imports", "kotlin.organize.imports" }), vim.inspect(sent))
+    sent = commands_with { "source.organizeImports" }
+    assert(vim.deep_equal(sent, { "kotlin.organize.imports" }), vim.inspect(sent))
+end)
+
+check("an expired kotlin-lsp says so once, and other exits do not", function()
+    local dir = vim.fn.tempname()
+    local launcher = dir .. "/bin/intellij-server"
+    vim.fn.mkdir(dir .. "/bin", "p")
+    vim.fn.mkdir(dir .. "/lib", "p")
+    vim.fn.writefile({ "#!/bin/sh" }, launcher)
+    vim.uv.fs_chmod(launcher, tonumber("755", 8))
+    local notify, enable, env, said = vim.notify, vim.lsp.enable, vim.env.KOTLIN_LSP_DIR, {}
+    vim.notify = function(msg)
+        table.insert(said, msg)
+    end
+    -- Only the exit handler is under test, so no server starts.
+    vim.lsp.enable = function() end
+    vim.env.KOTLIN_LSP_DIR = dir
+    kotlin_lsp.start(config.get())
+    local on_exit = vim.lsp.config.kotlin_ls.on_exit
+    on_exit(1, 0, 101)
+    vim.wait(50)
+    assert(#said == 0, vim.inspect(said))
+    on_exit(7, 0, 102)
+    on_exit(7, 0, 103)
+    vim.wait(50)
+    vim.notify, vim.lsp.enable, vim.env.KOTLIN_LSP_DIR = notify, enable, env
+    assert(#said == 1 and said[1]:find("has expired", 1, true), vim.inspect(said))
+    assert(said[1]:find("releases", 1, true) and said[1]:find(":DroidLspRestart", 1, true), said[1])
+end)

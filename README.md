@@ -165,7 +165,7 @@ Code actions follow the project's `.idea/inspectionProfiles`. A refactoring with
 ### Troubleshooting kotlin-lsp
 
 - Out of memory on a large project: `lsp.kotlin.jvm_args = { "-Xmx4g" }`.
-- The server exits with code 7 and `:LspLog` says the build has expired: run `:MasonUpdate` and `:MasonInstall kotlin-lsp`. When Mason lags behind the [releases](https://github.com/Kotlin/kotlin-lsp/releases), name one: `:MasonInstall kotlin-lsp@kotlin-lsp/v271.3588.0`.
+- droid says the build has expired: run `:MasonUpdate`, `:MasonInstall kotlin-lsp` and `:DroidLspRestart`. When Mason lags behind the [releases](https://github.com/Kotlin/kotlin-lsp/releases), name one: `:MasonInstall kotlin-lsp@kotlin-lsp/v271.4960.0`.
 - Unresolved imports although Gradle builds: `:DroidExportWorkspace` writes the imported project model to `workspace.json` to show what the server sees.
 - Reloading needs kotlin-lsp 263.4702.0 or later. droid falls back to a restart on older builds.
 
@@ -282,7 +282,7 @@ With `XDG_CONFIG_HOME` set, droid points the CLI at the folder where Studio regi
 
 | Command | Description |
 | --- | --- |
-| `:DroidImports` | Organize imports |
+| `:DroidImports` | Add missing imports and organize them. A name with several candidates is left to its quick fix |
 | `:DroidFormat` | Format the buffer or the selection |
 | `:DroidSymbols` | Document symbols in the location list |
 | `:DroidWorkspaceSymbols` | Workspace symbols in the location list |
