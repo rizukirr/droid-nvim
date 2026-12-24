@@ -905,6 +905,15 @@ function M.list()
     end
 end
 
+--- Whether the preview is open in this tab.
+---@return boolean
+local function is_visible()
+    if float then
+        return float.close ~= nil
+    end
+    return pane ~= nil and vim.api.nvim_win_is_valid(pane.win) and pane.tab == vim.api.nvim_get_current_tabpage()
+end
+
 --- Close the preview without forgetting it.
 function M.hide()
     if float and float.close then
@@ -916,17 +925,26 @@ end
 
 --- Show the preview again as it was, without rendering it.
 function M.show()
+    if is_visible() then
+        return
+    end
     if float then
-        if not float.close then
-            show_float(float.path)
-        end
+        show_float(float.path)
     elseif not pane then
         vim.notify("No preview to show. Render one with :DroidPreview", vim.log.levels.WARN)
-    elseif not vim.api.nvim_win_is_valid(pane.win) or pane.tab ~= vim.api.nvim_get_current_tabpage() then
+    else
         hide_pane()
         open_window()
         vim.cmd.redraw()
         draw_pane()
+    end
+end
+
+function M.toggle()
+    if is_visible() then
+        M.hide()
+    else
+        M.show()
     end
 end
 

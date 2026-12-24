@@ -953,6 +953,10 @@ check(":DroidPreviewHide and :DroidPreviewShow bring the preview back without re
     vim.cmd "DroidPreviewShow"
     assert(#wins() == 2, "not shown in the new tab")
     vim.cmd "tabclose"
+    vim.cmd "DroidPreviewToggle"
+    assert(#wins() == 2, "the toggle did not show it")
+    vim.cmd "DroidPreviewToggle"
+    assert(#wins() == 1, "the toggle did not hide it")
     vim.wait(300)
     assert(not vim.uv.fs_stat(preview_log), "hiding and showing rendered")
 
@@ -981,7 +985,8 @@ check(":DroidPreviewHide and :DroidPreviewShow bring the preview back without re
     assert(#wins() == 1 and calls[#calls][1] == "del", vim.inspect(calls))
     vim.cmd "DroidPreviewShow"
     assert(vim.api.nvim_win_get_config(0).relative == "editor" and calls[#calls][1] == "set", vim.inspect(calls))
-    vim.cmd "DroidPreviewHide"
+    vim.cmd "DroidPreviewToggle"
+    assert(#wins() == 1, "the toggle did not close the float")
     config.layout, vim.ui.img = "split", real
 end)
 

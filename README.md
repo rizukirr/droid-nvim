@@ -241,6 +241,7 @@ droid warns when an emulator has not booted after 3 minutes. A broken snapshot c
 | `:DroidPreview` | Render the Compose preview at the cursor, or the last one, see [Compose previews](#compose-previews) |
 | `:DroidPreviewList` | Pick one of the module's previews to render |
 | `:DroidPreviewHide`, `:DroidPreviewShow` | Hide the preview, or show it again without rendering |
+| `:DroidPreviewToggle` | Hide the preview when it is open, show it when it is hidden |
 | `:DroidScreenshot [path]` | Capture the device screen and open it. `!` labels the UI elements |
 | `:DroidLayout` | Show the UI tree of the device screen as JSON. `!` includes hidden elements |
 | `:DroidDocs <query>` | Search the Android Knowledge Base and open a result |
