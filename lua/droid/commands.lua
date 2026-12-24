@@ -293,20 +293,31 @@ function M.setup_commands()
         require("droid.image").pick()
     end, { desc = "Pick images and add them to a module's resources, converting SVGs to vector drawables" })
 
-    -- Android Studio features, through android-cli. Studio must be running
-    -- with the project open.
-    local studio = require "droid.studio"
-    vim.api.nvim_create_user_command("DroidLint", function()
-        studio.lint()
-    end, { desc = "Show Android Studio's inspections and Android Lint for this file" })
+    -- :DroidLint [android]
+    vim.api.nvim_create_user_command("DroidLint", function(opts)
+        local lint = require "droid.lint"
+        if opts.args == "" then
+            lint.kotlin()
+        elseif opts.args == "android" then
+            lint.android()
+        else
+            vim.notify("Usage: :DroidLint [android]", vim.log.levels.WARN)
+        end
+    end, {
+        nargs = "?",
+        desc = "Check the project's Kotlin code, or a module with Android Lint",
+        complete = function(arg_lead)
+            return vim.startswith("android", arg_lead) and { "android" } or {}
+        end,
+    })
     vim.api.nvim_create_user_command("DroidDeclaration", function(opts)
-        studio.declaration(opts.args)
-    end, { nargs = "?", desc = "Jump to a symbol's declaration using Android Studio's index" })
+        require("droid.symbols").declaration(opts.args)
+    end, { nargs = "?", desc = "Jump to the declaration of a symbol or an Android resource" })
     vim.api.nvim_create_user_command("DroidUsages", function(opts)
-        studio.usages(opts.args)
-    end, { nargs = "?", desc = "List a symbol's usages using Android Studio's index" })
+        require("droid.symbols").usages(opts.args)
+    end, { nargs = "?", desc = "List the usages of a symbol or an Android resource" })
     vim.api.nvim_create_user_command("DroidVersions", function(opts)
-        studio.versions(opts.fargs)
+        require("droid.versions").show(opts.fargs)
     end, { nargs = "*", desc = "Look up the latest versions of libraries and tools" })
 
     vim.api.nvim_create_user_command("DroidCreate", function()

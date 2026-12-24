@@ -271,13 +271,13 @@ local HINTS = {
     { "parameters", "hints.parameters", true },
     { "parameters_compiled", "hints.parameters.compiled", true },
     { "parameters_excluded", "hints.parameters.excluded", false },
-    { "types_property", "hints.settings.types.property", true, "hints.types.property" },
-    { "types_variable", "hints.settings.types.variable", true, "hints.types.variable" },
+    { "types_property", "hints.type.property", true },
+    { "types_variable", "hints.type.variable", true },
     { "function_return", "hints.type.function.return", true },
     { "function_parameter", "hints.type.function.parameter", true },
     { "lambda_return", "hints.settings.lambda.return", true, "hints.lambda.return" },
     { "lambda_receivers_parameters", "hints.lambda.receivers.parameters", true },
-    { "value_ranges", "hints.settings.value.ranges", true, "hints.ranges.value" },
+    { "value_ranges", "hints.value.ranges", true },
     { "kotlin_time", "hints.value.kotlin.time", true, "hints.kotlin.time" },
     { "call_chains", "hints.call.chains", false },
 }
@@ -477,6 +477,8 @@ function M.start(cfg)
         -- A shared server can stop under this editor: another Neovim ran
         -- :DroidLspRestart. Reconnect, which reaches the new server or starts one.
         on_exit = function(code, _, client_id)
+            sync.reset()
+            require("droid.lint").reset()
             if code == EXPIRED and not stopping then
                 routed_ids[client_id] = nil
                 if not expired_notified then
@@ -511,6 +513,11 @@ function M.start(cfg)
         handlers = vim.tbl_extend("error", extensions.handlers, {
             ["workspace/configuration"] = function(_, params, _)
                 return M._workspace_configuration(kotlin_cfg, params.items)
+            end,
+            ["$/progress"] = function(err, params, ctx)
+                if not require("droid.lint").on_progress(params) then
+                    return vim.lsp.handlers["$/progress"](err, params, ctx)
+                end
             end,
             ["intellij/importLog"] = function(_, params, _)
                 sync.on_import_log(kotlin_cfg, params)

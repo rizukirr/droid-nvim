@@ -447,7 +447,7 @@ function M.get_installed_system_images(callback)
 
     local sys_img_dir = vim.fs.joinpath(sdk, "system-images")
     if vim.fn.isdirectory(sys_img_dir) ~= 1 then
-        vim.notify("No system images installed. Install via Android Studio SDK Manager.", vim.log.levels.WARN)
+        vim.notify("No system images installed. Install one with :DroidSdk install.", vim.log.levels.WARN)
         callback {}
         return
     end

@@ -351,59 +351,133 @@ check("Gradle gets ANDROID_HOME from droid only when the environment has none", 
     android._cached_sdk_path = nil
 end)
 
-local studio = require "droid.studio"
+local lint = require "droid.lint"
 
--- Output captured from android-cli 1.0.16486076 with Android Studio Quail 4.
-check("Studio analyze-file output parses into diagnostics", function()
-    local issues = studio._parse_issues(table.concat({
-        "Analyzing file: /p/OnboardingScreen.kt",
-        "WARNING in /p/OnboardingScreen.kt",
-        "line: 94, column: 0",
-        'message: Function "BasicLayout" is never used',
-        "----------------------------------------",
-        "INFO in /p/OnboardingScreen.kt",
-        "line: 36, column: 0",
-        "message: Missing trailing comma",
-        "----------------------------------------",
-        "INFO in /p/OnboardingScreen.kt",
-        "line: 99, column: 0",
-        "message: Open in browser (Ctrl+Click, Ctrl+B)",
-        "----------------------------------------",
-    }, "\n"))
-    assert(#issues == 2, vim.inspect(issues))
-    assert(issues[1].lnum == 93 and issues[1].severity == vim.diagnostic.severity.WARN, vim.inspect(issues[1]))
-    assert(issues[1].message == 'Function "BasicLayout" is never used', issues[1].message)
-    assert(issues[2].lnum == 35 and issues[2].severity == vim.diagnostic.severity.INFO, vim.inspect(issues[2]))
-    assert(#studio._parse_issues "Analyzing file: /p/A.kt\nNo issues found!" == 0)
-end)
-
-check("Studio --short output parses into file and line", function()
-    local file = vim.fn.tempname() .. ".kt"
-    vim.fn.writefile({ "a", "b" }, file)
-    local found =
-        studio._parse_locations("Finding usages for symbol: AppButton\n" .. file .. ":2\n/no/such/file.kt:9\n")
-    assert(vim.deep_equal(found, { { filename = file, lnum = 2 } }), vim.inspect(found))
-end)
-
-check("the CLI is pointed at the folder Studio registered in", function()
-    local home, xdg, user_home = vim.env.HOME, vim.env.XDG_CONFIG_HOME, vim.env.ANDROID_USER_HOME
-    local fake_home = vim.fn.tempname()
-    vim.env.HOME, vim.env.XDG_CONFIG_HOME, vim.env.ANDROID_USER_HOME = fake_home, fake_home .. "/.config", nil
-    vim.fn.mkdir(fake_home .. "/.android/cli/studio", "p")
-    vim.fn.mkdir(fake_home .. "/.config/.android/cli/studio", "p")
-
-    assert(studio.registry_env() == nil, "no Studio registered anywhere")
-    vim.fn.writefile({ "32981 id 1" }, fake_home .. "/.config/.android/cli/studio/123")
-    assert(
-        vim.deep_equal(studio.registry_env(), { ANDROID_USER_HOME = fake_home .. "/.config/.android" }),
-        vim.inspect(studio.registry_env())
+check("an Android Lint report parses into quickfix items", function()
+    local items = lint._parse_report(
+        [[<?xml version="1.0" encoding="UTF-8"?>
+<issues format="6" by="lint 8.13.0">
+    <issue
+        id="HardcodedText"
+        severity="Warning"
+        message="Use `@string` for &quot;a > b&quot; &amp; more"
+        errorLine1="    <Text file=&quot;x&quot; />">
+        <location
+            file="/p/app/src/main/res/layout/a.xml"
+            line="7"
+            column="9"/>
+        <location file="/p/other.xml" line="1"/>
+    </issue>
+    <issue id="NewApi" severity="Error" message="Needs API 31">
+        <location file="src/main/A.kt"/>
+    </issue>
+</issues>]],
+        "/p/app"
     )
-    vim.fn.writefile({ "32981 id 1" }, fake_home .. "/.android/cli/studio/123")
-    assert(studio.registry_env() == nil, "the CLI already sees Studio in its own folder")
-    vim.env.ANDROID_USER_HOME = "/custom"
-    assert(studio.registry_env() == nil, "the user's ANDROID_USER_HOME was overridden")
+    assert(#items == 2, vim.inspect(items))
+    assert(items[1].filename == "/p/app/src/main/res/layout/a.xml", vim.inspect(items[1]))
+    assert(items[1].lnum == 7 and items[1].col == 9 and items[1].type == "W", vim.inspect(items[1]))
+    assert(items[1].text == 'Use `@string` for "a > b" & more [HardcodedText]', items[1].text)
+    assert(items[2].filename == "/p/app/src/main/A.kt" and items[2].lnum == 1, vim.inspect(items[2]))
+    assert(items[2].type == "E", vim.inspect(items[2]))
+end)
 
-    vim.env.HOME, vim.env.XDG_CONFIG_HOME, vim.env.ANDROID_USER_HOME = home, xdg, user_home
+check("project inspections skip what the editor suppresses", function()
+    local file = vim.fn.tempname() .. ".kt"
+    vim.fn.writefile({ "@Composable", "fun Screen() {}", "", "fun Bad() {}" }, file)
+    local function problem(line, message)
+        return {
+            range = { start = { line = line, character = 4 }, ["end"] = { line = line, character = 7 } },
+            severity = 2,
+            code = "FunctionName",
+            message = message,
+        }
+    end
+    local reports =
+        { { uri = vim.uri_from_fname(file), diagnostics = { problem(3, "bad\n name"), problem(1, "screen") } } }
+    local items = lint._items(reports, "utf-16")
+    assert(#items == 1, vim.inspect(items))
+    assert(items[1].lnum == 4 and items[1].col == 5 and items[1].type == "W", vim.inspect(items[1]))
+    assert(items[1].text == "bad name", items[1].text)
+    assert(not lint.on_progress { token = "other", value = {} }, "swallowed another progress")
+    assert(lint.on_progress { token = "droid/lint", value = {} }, "left its own reports to Neovim")
+end)
+
+check("an import counts as running until it ends", function()
+    local sync = require "droid.lsp.kotlin.sync"
+    sync.on_import_log({ import_progress = "off" }, { message = "Importing" })
+    assert(sync.is_importing(), "not importing after the first message")
+    sync.on_import_state { phase = "FINISHED" }
+    assert(not sync.is_importing(), "still importing after the end")
+end)
+
+local resources = require "droid.resources"
+
+check("Android resources are found by declaration and usage", function()
+    local root = vim.fn.tempname()
+    local function write(rel, lines)
+        local path = vim.fs.joinpath(root, rel)
+        vim.fn.mkdir(vim.fs.dirname(path), "p")
+        vim.fn.writefile(lines, path)
+    end
+    write("app/src/main/res/values-de/strings.xml", { "<resources>", '<string name="app.title">Hallo</string>' })
+    write("app/src/main/res/values/strings.xml", { "<resources>", '<string name="app.title">Hi</string>' })
+    write("app/src/main/res/drawable/icon.xml", { "<vector />" })
+    write("app/src/main/res/layout/a.xml", { '<View android:id="@+id/box" android:text="@string/app.title" />' })
+    write("app/build/A.kt", { "R.string.app_title" })
+    write("app/src/main/A.kt", { "val a = R.string.app_title", "val b = R.string.app_title_long", "android.R.id.box" })
+
+    assert(vim.deep_equal(resources.at "R.drawable.icon", { type = "drawable", name = "icon" }))
+    assert(resources.at "android.R.string.ok" == nil and resources.at "@android:string/ok" == nil)
+    assert(resources.at("x = R.string.a", 1) == nil and resources.at("x = R.string.a", 6).name == "a")
+
+    local title = { type = "string", name = "app_title" }
+    local declared = resources.declarations(root, title)
+    assert(#declared == 2 and declared[1].filename:find("/values/", 1, true), vim.inspect(declared))
+    assert(declared[1].lnum == 2, vim.inspect(declared))
+    assert(#resources.declarations(root, { type = "drawable", name = "icon" }) == 1)
+    assert(#resources.declarations(root, { type = "id", name = "box" }) == 1)
+    local used = resources.usages(root, title)
+    assert(#used == 2 and used[1].filename:find "A.kt$" and used[1].lnum == 1, vim.inspect(used))
+    assert(#resources.usages(root, { type = "id", name = "box" }) == 0)
+end)
+
+check("a declaration's name is found past its annotations", function()
+    local file = vim.fn.tempname() .. ".kt"
+    vim.fn.writefile({ '    @Named("x")', "    fun works() {}", "    fun work() {}" }, file)
+    local range = { start = { line = 0, character = 4 }, ["end"] = { line = 2, character = 10 } }
+    local at =
+        require("droid.symbols")._name_position({ uri = vim.uri_from_fname(file), range = range }, "work", "utf-16")
+    assert(at.line == 2 and at.character == 8, vim.inspect(at))
+end)
+
+local versions = require "droid.versions"
+
+check("the newest stable version wins over previews and dates", function()
+    local function latest(...)
+        return versions._latest("<version>" .. table.concat({ ... }, "</version>\n<version>") .. "</version>")
+    end
+    local v = latest("1.9.0", "1.10.0", "1.11.0-alpha09", "1.11.0-alpha10", "20030203.000550")
+    assert(v.stable == "1.10.0" and v.preview == "1.11.0-alpha10", vim.inspect(v))
+    v = latest("2.0.0-RC1", "2.0.0", "2.0.0-Beta2")
+    assert(v.stable == "2.0.0" and v.preview == nil, vim.inspect(v))
+    v = latest("33.0.0-jre", "33.1.0-jre", "33.1.0-android")
+    assert(v.stable == "33.1.0-jre" and v.preview == nil, vim.inspect(v))
+    v = latest("1.0.0-alpha01", "1.0.0-alpha02")
+    assert(v.stable == nil and v.preview == "1.0.0-alpha02", vim.inspect(v))
+end)
+
+check("a dependency is read from a build script or a version catalog", function()
+    assert(versions._artifact 'implementation("androidx.core:core-ktx:1.13.0")' == "androidx.core:core-ktx")
+    assert(
+        versions._artifact 'a = { group = "androidx.core", name = "core-ktx", version.ref = "x" }'
+            == "androidx.core:core-ktx"
+    )
+    assert(
+        versions._artifact 'a = { module = "io.ktor:ktor-client-core", version.ref = "x" }'
+            == "io.ktor:ktor-client-core"
+    )
+    assert(versions._artifact "minSdk = 24" == nil)
 end)
 
 local create = require "droid.create"
@@ -552,7 +626,7 @@ check("the jetbrains.kotlin section carries every inlay hint as a flat key", fun
     assert(all["hints.parameters"] == false, vim.inspect(all))
     assert(all["hints.parameters.compiled"] == true, vim.inspect(all))
     assert(all["hints.parameters.excluded"] == false, vim.inspect(all))
-    assert(all["hints.settings.types.property"] == true and all["hints.types.property"] == true, vim.inspect(all))
+    assert(all["hints.type.property"] and all["hints.type.variable"] and all["hints.value.ranges"], vim.inspect(all))
     assert(res[2] == true and res[3] == vim.NIL, vim.inspect(res))
 end)
 

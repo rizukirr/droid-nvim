@@ -102,6 +102,20 @@ local PROGRESS_TOKEN = "droid/kotlin-import"
 --- reports rather than begins.
 local progress_open = false
 
+--- Whether an import is running, reported as progress or not.
+local importing = false
+
+---@return boolean
+function M.is_importing()
+    return importing
+end
+
+--- Forget the import of a server that went away.
+function M.reset()
+    importing = false
+    progress_open = false
+end
+
 --- Feed one `$/progress` notification through Neovim's own handler, which
 --- pushes it into the client's progress ring and fires `LspProgress`. A
 --- progress UI (fidget, lualine, noice) renders it, and `vim.lsp.status()`
@@ -141,6 +155,7 @@ function M.on_import_log(kotlin_cfg, params)
     local msg = params.message or ""
     local line = params.tool and ("[" .. params.tool .. "] " .. msg) or msg
     local lines = append(line)
+    importing = not (params.failed or params.succeeded)
 
     if (kotlin_cfg or {}).import_progress == "off" then
         return
@@ -238,6 +253,7 @@ end
 ---@param params table { phase: string, message?: string, folders?: { status: string }[] }
 function M.on_import_state(params)
     params = params or {}
+    importing = false
     if type(params.message) == "string" and params.message ~= "" then
         append("[import] " .. params.message)
     end

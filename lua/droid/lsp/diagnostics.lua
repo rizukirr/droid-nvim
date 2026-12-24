@@ -55,13 +55,10 @@ end
 --- Whether the declaration reported at `lnum` carries one of `names`.
 --- Annotations sit on the lines above a declaration, or inline before it, and a
 --- blank line or any other code ends the run.
----@param bufnr integer
----@param lnum integer 0-indexed, as in vim.Diagnostic
+---@param lines string[] the reported line and up to ten lines above it
 ---@param names string[]
 ---@return boolean
-local function has_annotation(bufnr, lnum, names)
-    local first = math.max(0, lnum - 10)
-    local lines = vim.api.nvim_buf_get_lines(bufnr, first, lnum + 1, false)
+local function has_annotation(lines, names)
     for i = #lines, 1, -1 do
         local line = vim.trim(lines[i])
         for _, name in ipairs(names) do
@@ -98,17 +95,18 @@ end
 --- Apply all active filters to a diagnostic list.
 ---@param diagnostics vim.Diagnostic[]
 ---@param ft string
+---@param get_lines? fun(first: integer, last: integer): string[] lines of the file, 0-indexed, `last` excluded
 ---@return vim.Diagnostic[]
-local function apply_filters(diagnostics, ft, bufnr)
+local function apply_filters(diagnostics, ft, get_lines)
     local codes = get_suppressed_codes(ft)
     if codes then
         diagnostics = filter_suppressed(diagnostics, codes)
     end
-    local rules = bufnr and vim.api.nvim_buf_is_valid(bufnr) and get_annotation_rules(ft)
+    local rules = get_lines and get_annotation_rules(ft)
     if rules then
         diagnostics = vim.tbl_filter(function(d)
             local names = d.code and rules[d.code]
-            return not (names and has_annotation(bufnr, d.lnum, names))
+            return not (names and has_annotation(get_lines(math.max(0, d.lnum - 10), d.lnum + 1), names))
         end, diagnostics)
     end
     if not hints_visible then
@@ -117,13 +115,35 @@ local function apply_filters(diagnostics, ft, bufnr)
     return diagnostics
 end
 
+---@param bufnr integer
+local function lines_of(bufnr)
+    return function(first, last)
+        return vim.api.nvim_buf_get_lines(bufnr, first, last, false)
+    end
+end
+
+--- Apply the filters to problems of a Kotlin file that need not be open.
+---@generic T: { lnum: integer, code: any, severity: integer }
+---@param problems T[]
+---@param path string
+---@return T[]
+function M.filter_file(problems, path)
+    local content
+    return apply_filters(problems, "kotlin", function(first, last)
+        if not content then
+            content = vim.fn.filereadable(path) == 1 and vim.fn.readfile(path) or {}
+        end
+        return vim.list_slice(content, first + 1, last)
+    end)
+end
+
 --- Refresh diagnostics for all stored buffers using current toggle state.
 local function refresh_all()
     for bufnr, namespaces in pairs(stored) do
         if vim.api.nvim_buf_is_valid(bufnr) then
             local ft = vim.bo[bufnr].filetype
             for ns, diags in pairs(namespaces) do
-                original_set(ns, bufnr, apply_filters(diags, ft, bufnr))
+                original_set(ns, bufnr, apply_filters(diags, ft, lines_of(bufnr)))
             end
         else
             stored[bufnr] = nil
@@ -154,7 +174,7 @@ function M.setup()
             -- The filters build new lists, so the unfiltered one can be kept as is.
             stored[bufnr] = stored[bufnr] or {}
             stored[bufnr][ns] = diagnostics
-            diagnostics = apply_filters(diagnostics, ft, bufnr)
+            diagnostics = apply_filters(diagnostics, ft, lines_of(bufnr))
         end
         return original_set(ns, bufnr, diagnostics, opts)
     end

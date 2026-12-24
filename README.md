@@ -9,7 +9,7 @@ Build, run, test and debug Android apps from Neovim, with Kotlin and Groovy lang
 - Java 11+, only for the Groovy language server
 - Optional: [scrcpy](https://github.com/Genymobile/scrcpy) for `:DroidMirror`
 - Optional: the [`android` CLI](https://developer.android.com/tools/agents/android-cli), for previews, screenshots, the layout tree, docs, new projects and SDK packages. droid uses it when it is on PATH
-- Optional: Android Studio Quail 2+ running with the project open, for `:DroidLint`, `:DroidDeclaration`, `:DroidUsages` and `:DroidVersions`
+- Optional: curl, for `:DroidVersions`
 
 Run `:checkhealth droid` when something does not work. It checks the project, the SDK, android-cli, devices and the language servers, with advice for each problem.
 
@@ -264,18 +264,19 @@ The dialog needs `zenity` or `kdialog` on Linux. Without one, droid asks for the
 
 With android-cli, the emulator commands and `:DroidRun` go through it as well, except emulators on Windows.
 
-### Android Studio
+### Project-wide
 
-These ask a running Android Studio, Quail 2+ with the project open and synced, through android-cli. Each takes a couple of seconds.
+None of these need Android Studio.
 
 | Command | Description |
 | --- | --- |
-| `:DroidLint` | Studio's errors, warnings and Lint for the saved file, as diagnostics |
-| `:DroidDeclaration [symbol]` | Jump to a declaration through Studio's index |
-| `:DroidUsages [symbol]` | List usages in the quickfix list through Studio's index |
+| `:DroidLint` | Check all Kotlin code of the project with kotlin-lsp, into the quickfix list |
+| `:DroidLint android` | Run Android Lint on the current file's module through Gradle, into the quickfix list |
+| `:DroidDeclaration [symbol]` | Jump to the declaration of a symbol, or of a resource such as `R.string.title` or `@string/title` |
+| `:DroidUsages [symbol]` | List the usages of a symbol or a resource across modules in the quickfix list |
 | `:DroidVersions [ids...]` | Latest versions, e.g. `androidx.compose.ui:ui agp kotlin`, or the dependency on the line |
 
-With `XDG_CONFIG_HOME` set, droid points the CLI at the folder where Studio registers itself, and the CLI installs a copy there the first time (about 160 MB).
+kotlin-lsp has to finish importing the project first, which can take minutes the first time. `:DroidLint` needs kotlin-lsp 271.4960.0 or newer.
 
 ### Language servers
 
@@ -324,9 +325,9 @@ vim.keymap.set("n", "<leader>gt", ":DroidGoToTest<CR>")
 
 ## Known limitations
 
-JetBrains marks kotlin-lsp and its Android Gradle Plugin support as experimental. With 271.3588.0 a small Android app imports and navigates: hover, completion, diagnostics, inlay hints, definitions and references across files, symbols and imports work. Compose and Kotlin Multiplatform are not supported yet. Servers before 271.3588.0 call every `@Composable` function badly named, which `suppress_when_annotated` hides.
+JetBrains marks kotlin-lsp and its Android Gradle Plugin support as experimental. With 271.4960.0 an Android app imports and navigates: hover, completion, diagnostics, inlay hints, definitions and references across files, symbols and imports work. Compose and Kotlin Multiplatform are not supported yet. Servers before 271.3588.0 call every `@Composable` function badly named, which `suppress_when_annotated` hides.
 
-When the server falls short, `:DroidBuild` catches compile errors, and `:DroidDeclaration` and `:DroidUsages` use Android Studio's index across modules.
+When the server falls short, `:DroidBuild` catches compile errors. kotlin-lsp does not resolve Android resources, so `:DroidDeclaration` and `:DroidUsages` find those by name in the project's files.
 
 ## License
 
