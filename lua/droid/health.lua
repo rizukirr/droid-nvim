@@ -150,8 +150,8 @@ local function check_android_cli()
 
     h.info "CLI-only commands available: :DroidPreview, :DroidScreenshot, :DroidLayout, :DroidDocs, :DroidCreate, :DroidSdk"
 
-    -- :DroidLint, :DroidDeclaration, :DroidUsages, :DroidVersions and
-    -- :DroidStudioOpen need Studio running with the project open.
+    -- :DroidLint, :DroidDeclaration, :DroidUsages and :DroidVersions need
+    -- Studio running with the project open.
     local registry_env = require("droid.studio").registry_env()
     if registry_env then
         h.info(

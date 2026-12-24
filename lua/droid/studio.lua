@@ -243,17 +243,4 @@ function M.versions(ids)
     end)
 end
 
---- Open the current file in Android Studio's editor.
-function M.open()
-    local path = saved_file()
-    if not path then
-        return
-    end
-    run({ "open-file", path }, function(ok, _, message)
-        if not ok then
-            notify_failure("Open in Studio", message)
-        end
-    end)
-end
-
 return M
