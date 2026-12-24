@@ -923,6 +923,73 @@ check(":DroidPreview opens a pane on the right that shows the render, then rende
     assert(not vim.uv.fs_stat(preview_log), "rendered after the pane closed")
 end)
 
+check(":DroidPreviewHide and :DroidPreviewShow bring the preview back without rendering", function()
+    local real, config = vim.ui.img, require("droid.config").get().preview
+    local calls = fake_img()
+    local function wins()
+        return vim.api.nvim_tabpage_list_wins(0)
+    end
+    vim.cmd.only()
+    run_preview({ OUT = rendered(wide_png) }, 0)
+    vim.wait(5000, function()
+        return #calls > 0
+    end)
+    vim.cmd "DroidPreviewHide"
+    assert(#wins() == 1 and vim.deep_equal(calls[#calls], { "del", 7 }), vim.inspect(calls))
+    vim.cmd "DroidPreviewHide"
+
+    vim.fn.delete(preview_log)
+    vim.cmd "silent write"
+    local code = vim.api.nvim_get_current_win()
+    vim.cmd "DroidPreviewShow"
+    vim.cmd "DroidPreviewShow"
+    assert(#wins() == 2 and vim.api.nvim_get_current_win() == code, vim.inspect(wins()))
+    assert(calls[#calls][1] == "set" and calls[#calls][2] == 24, vim.inspect(calls))
+    assert(vim.wo[wins()[2]].winbar:find("Wide_0", 1, true), vim.wo[wins()[2]].winbar)
+    -- q hides it as well, and another tab can show it.
+    vim.api.nvim_set_current_win(wins()[2])
+    vim.api.nvim_feedkeys("q", "x", false)
+    vim.cmd "tabnew"
+    vim.cmd "DroidPreviewShow"
+    assert(#wins() == 2, "not shown in the new tab")
+    vim.cmd "tabclose"
+    vim.cmd "DroidPreviewToggle"
+    assert(#wins() == 2, "the toggle did not show it")
+    vim.cmd "DroidPreviewToggle"
+    assert(#wins() == 1, "the toggle did not hide it")
+    vim.wait(300)
+    assert(not vim.uv.fs_stat(preview_log), "hiding and showing rendered")
+
+    -- Hidden while it renders: the picture waits for :DroidPreviewShow.
+    calls = fake_img()
+    local opened = run_preview({ OUT = rendered(wide_png), SLEEP = "1" }, -1)
+    vim.cmd "DroidPreviewHide"
+    local ui_open = vim.ui.open
+    vim.ui.open = function(path)
+        table.insert(opened, path)
+    end
+    vim.wait(1500)
+    assert(#calls == 0 and #opened == 0 and #wins() == 1, vim.inspect { calls, opened })
+    vim.cmd "DroidPreviewShow"
+    vim.ui.open = ui_open
+    assert(#calls == 1 and calls[1][1] == "set" and pane_text(wins()[2]) == "", vim.inspect(calls))
+    vim.cmd "DroidPreviewHide"
+
+    config.layout = "float"
+    calls = fake_img()
+    run_preview({ OUT = rendered(wide_png) }, 0)
+    vim.wait(5000, function()
+        return #calls > 0
+    end)
+    vim.cmd "DroidPreviewHide"
+    assert(#wins() == 1 and calls[#calls][1] == "del", vim.inspect(calls))
+    vim.cmd "DroidPreviewShow"
+    assert(vim.api.nvim_win_get_config(0).relative == "editor" and calls[#calls][1] == "set", vim.inspect(calls))
+    vim.cmd "DroidPreviewToggle"
+    assert(#wins() == 1, "the toggle did not close the float")
+    config.layout, vim.ui.img = "split", real
+end)
+
 check(":DroidPreview says why there is no picture", function()
     local issue = {
         severity = "ERROR",

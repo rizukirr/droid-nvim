@@ -277,6 +277,18 @@ function M.setup_commands()
         require("droid.preview").list()
     end, { desc = "Pick one of the module's Compose previews to render" })
 
+    vim.api.nvim_create_user_command("DroidPreviewHide", function()
+        require("droid.preview").hide()
+    end, { desc = "Hide the preview" })
+
+    vim.api.nvim_create_user_command("DroidPreviewShow", function()
+        require("droid.preview").show()
+    end, { desc = "Show the hidden preview again, without rendering it" })
+
+    vim.api.nvim_create_user_command("DroidPreviewToggle", function()
+        require("droid.preview").toggle()
+    end, { desc = "Hide the preview, or show it again without rendering it" })
+
     vim.api.nvim_create_user_command("DroidImagePicker", function()
         require("droid.image").pick()
     end, { desc = "Pick an image and add it to a module's resources, converting an SVG to a vector drawable" })

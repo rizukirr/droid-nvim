@@ -276,6 +276,10 @@ local function read_png(path)
     return data, px_w, px_h
 end
 
+--- The last picture shown in a float, and how to close it while it is open.
+---@type { path: string, close: fun()|nil }|nil
+local float
+
 --- Show a picture in a centered floating window. q or <Esc> closes it, o
 --- opens it in the system viewer.
 ---@param path string
@@ -310,12 +314,14 @@ local function show_float(path)
 
     local group = vim.api.nvim_create_augroup("droid_preview_view", { clear = true })
     local function close()
+        float.close = nil
         vim.api.nvim_del_augroup_by_id(group)
         vim.ui.img.del(id)
         if vim.api.nvim_win_is_valid(win) then
             vim.api.nvim_win_close(win, true)
         end
     end
+    float = { path = path, close = close }
     vim.api.nvim_create_autocmd("WinLeave", { group = group, buffer = buf, once = true, callback = close })
     vim.api.nvim_create_autocmd("VimResized", { group = group, once = true, callback = close })
     for _, key in ipairs { "q", "<Esc>" } do
@@ -332,10 +338,10 @@ local render
 
 local spinner = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" }
 
---- The preview window on the right, while it is open. data is the picture
---- shown, nil while there is none. status is "loading", "error" or nil.
+--- The preview on the right. It outlives its window, so a hidden one can be
+--- shown again. data is the picture, nil while there is none. status is "loading", "error" or nil.
 ---@class droid.PreviewPane
----@field win integer
+---@field win integer -1 while hidden
 ---@field buf integer
 ---@field tab integer
 ---@field group integer
@@ -470,19 +476,65 @@ local function stop_spinner()
     end
 end
 
-local function close_pane()
+--- Close the window and keep what it showed for :DroidPreviewShow. A render
+--- still going finishes out of sight.
+local function hide_pane()
     if not pane then
         return
     end
-    stop_spinner()
     hide_picture()
-    local old = pane
-    pane = nil
-    pcall(vim.api.nvim_del_augroup_by_id, old.group)
-    if vim.api.nvim_win_is_valid(old.win) then
+    local win = pane.win
+    pane.win = -1
+    pcall(vim.api.nvim_del_augroup_by_id, pane.group)
+    if vim.api.nvim_win_is_valid(win) then
         -- Fails only for the last window, which then stays.
-        pcall(vim.api.nvim_win_close, old.win, true)
+        pcall(vim.api.nvim_win_close, win, true)
     end
+end
+
+local function drop_pane()
+    hide_pane()
+    stop_spinner()
+    pane = nil
+end
+
+--- Open the pane's window on the right of this tab, leaving the cursor where
+--- it is. Until it closes, saving a file of the module renders again.
+local function open_window()
+    local buf = vim.api.nvim_create_buf(false, true)
+    vim.bo[buf].bufhidden = "wipe"
+    local width = math.floor(vim.o.columns * 0.4)
+    local win = vim.api.nvim_open_win(buf, false, { split = "right", win = -1, width = width })
+    for option, value in pairs {
+        winfixwidth = true,
+        number = false,
+        relativenumber = false,
+        signcolumn = "no",
+        foldcolumn = "0",
+        cursorline = false,
+        list = false,
+        wrap = false,
+    } do
+        vim.wo[win][option] = value
+    end
+    local group = vim.api.nvim_create_augroup("droid_preview_pane", { clear = true })
+    pane.win, pane.buf, pane.tab, pane.group = win, buf, vim.api.nvim_get_current_tabpage(), group
+    vim.api.nvim_create_autocmd({ "VimResized", "TabEnter" }, { group = group, callback = redraw_pane })
+    -- Resizing windows inside Neovim leaves the screen alone, so the picture
+    -- only moves, without sending it again.
+    vim.api.nvim_create_autocmd("WinResized", { group = group, callback = draw_pane })
+    vim.api.nvim_create_autocmd("TabLeave", { group = group, callback = hide_picture })
+    vim.api.nvim_create_autocmd("WinClosed", { group = group, pattern = tostring(win), callback = hide_pane })
+    vim.api.nvim_create_autocmd("BufWritePost", {
+        group = group,
+        callback = function(args)
+            local file = vim.fs.normalize(vim.fn.fnamemodify(args.file, ":p"))
+            if pane and vim.startswith(file, pane.target.module .. "/") then
+                render(pane.target)
+            end
+        end,
+    })
+    vim.keymap.set("n", "q", hide_pane, { buffer = buf, nowait = true })
 end
 
 --- Open the window on the right, or keep the open one, and say the preview
@@ -491,41 +543,10 @@ end
 ---@param target droid.PreviewTarget
 local function pane_loading(target)
     if not (pane and vim.api.nvim_win_is_valid(pane.win)) then
-        close_pane()
-        local buf = vim.api.nvim_create_buf(false, true)
-        vim.bo[buf].bufhidden = "wipe"
-        local width = math.floor(vim.o.columns * 0.4)
-        local win = vim.api.nvim_open_win(buf, false, { split = "right", win = -1, width = width })
-        for option, value in pairs {
-            winfixwidth = true,
-            number = false,
-            relativenumber = false,
-            signcolumn = "no",
-            foldcolumn = "0",
-            cursorline = false,
-            list = false,
-            wrap = false,
-        } do
-            vim.wo[win][option] = value
-        end
-        local group = vim.api.nvim_create_augroup("droid_preview_pane", { clear = true })
-        pane = { win = win, buf = buf, tab = vim.api.nvim_get_current_tabpage(), group = group, text = {}, frame = 1 }
-        vim.api.nvim_create_autocmd({ "VimResized", "TabEnter" }, { group = group, callback = redraw_pane })
-        -- Resizing windows inside Neovim leaves the screen alone, so the picture
-        -- only moves, without sending it again.
-        vim.api.nvim_create_autocmd("WinResized", { group = group, callback = draw_pane })
-        vim.api.nvim_create_autocmd("TabLeave", { group = group, callback = hide_picture })
-        vim.api.nvim_create_autocmd("WinClosed", { group = group, pattern = tostring(win), callback = close_pane })
-        vim.api.nvim_create_autocmd("BufWritePost", {
-            group = group,
-            callback = function(args)
-                local file = vim.fs.normalize(vim.fn.fnamemodify(args.file, ":p"))
-                if pane and vim.startswith(file, pane.target.module .. "/") then
-                    render(pane.target)
-                end
-            end,
-        })
-        vim.keymap.set("n", "q", close_pane, { buffer = buf, nowait = true })
+        drop_pane()
+        float = nil
+        pane = { win = -1, group = -1, buf = -1, tab = -1, target = target, text = {}, frame = 1 }
+        open_window()
     end
     if pane.data and pane.target.fqn ~= target.fqn then
         hide_picture()
@@ -542,7 +563,7 @@ local function pane_loading(target)
             100,
             100,
             vim.schedule_wrap(function()
-                if not pane or pane.status ~= "loading" then
+                if not pane or pane.status ~= "loading" or not vim.api.nvim_win_is_valid(pane.win) then
                     return
                 end
                 pane.frame = pane.frame % #spinner + 1
@@ -570,12 +591,12 @@ local function pane_failed(target, text)
     draw_pane()
 end
 
---- Show a picture in the window on the right.
+--- Put a picture in the pane, for later when it is hidden.
 ---@param path string
 ---@return boolean shown
 local function show_pane(path)
     local data, px_w, px_h = read_png(path)
-    if not data or not pane or not vim.api.nvim_win_is_valid(pane.win) then
+    if not data or not pane then
         return false
     end
     stop_spinner()
@@ -595,7 +616,7 @@ local function open(images, target)
         if not path then
             -- Nothing picked: a window with no picture has nothing to show.
             if in_pane and pane and not pane.data then
-                close_pane()
+                drop_pane()
             elseif in_pane and pane then
                 stop_spinner()
                 pane.status = nil
@@ -881,6 +902,49 @@ function M.list()
     local file, module = current_module()
     if file and module then
         pick(file, module)
+    end
+end
+
+--- Whether the preview is open in this tab.
+---@return boolean
+local function is_visible()
+    if float then
+        return float.close ~= nil
+    end
+    return pane ~= nil and vim.api.nvim_win_is_valid(pane.win) and pane.tab == vim.api.nvim_get_current_tabpage()
+end
+
+--- Close the preview without forgetting it.
+function M.hide()
+    if float and float.close then
+        float.close()
+    else
+        hide_pane()
+    end
+end
+
+--- Show the preview again as it was, without rendering it.
+function M.show()
+    if is_visible() then
+        return
+    end
+    if float then
+        show_float(float.path)
+    elseif not pane then
+        vim.notify("No preview to show. Render one with :DroidPreview", vim.log.levels.WARN)
+    else
+        hide_pane()
+        open_window()
+        vim.cmd.redraw()
+        draw_pane()
+    end
+end
+
+function M.toggle()
+    if is_visible() then
+        M.hide()
+    else
+        M.show()
     end
 end
 
