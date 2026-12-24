@@ -18,11 +18,31 @@ M.PACKAGE = {
 
 local initialised = false
 
+-- Every Kotlin buffer starts an expired server again. Say so once per install.
+local expired_notified = false
+
 -- True while droid itself stops the client, so its exit is not a lost server.
 local stopping = false
 
 --- How long to wait before reconnecting to a shared server that went away.
 M.reconnect_delay_ms = 2000
+
+-- What the server exits with once its build has expired, a few weeks after its
+-- release. lsp-router passes the code on.
+local EXPIRED = 7
+
+--- Say that the installed build has expired and how to get a newer one.
+---@param install_type string how droid found the server
+function M._notify_expired(install_type)
+    local fix = install_type == "mason" and "Run :MasonUpdate, then :MasonInstall kotlin-lsp"
+        or "Install a newer one from https://github.com/Kotlin/kotlin-lsp/releases"
+    vim.notify(
+        ("droid.nvim: this kotlin-lsp build has expired, so Kotlin errors, completion and imports are off. %s, then :DroidLspRestart"):format(
+            fix
+        ),
+        vim.log.levels.ERROR
+    )
+end
 
 ---------------------------------------------------------------------------
 -- kotlin-lsp package resolution
@@ -456,7 +476,17 @@ function M.start(cfg)
         },
         -- A shared server can stop under this editor: another Neovim ran
         -- :DroidLspRestart. Reconnect, which reaches the new server or starts one.
-        on_exit = function(_, _, client_id)
+        on_exit = function(code, _, client_id)
+            if code == EXPIRED and not stopping then
+                routed_ids[client_id] = nil
+                if not expired_notified then
+                    expired_notified = true
+                    vim.schedule(function()
+                        M._notify_expired(lsp_info.type)
+                    end)
+                end
+                return
+            end
             if stopping or not routed_ids[client_id] then
                 return
             end
@@ -499,6 +529,7 @@ function M.start(cfg)
             end,
         }),
     })
+    expired_notified = false
     vim.lsp.enable "kotlin_ls"
     sync.setup_auto_reload(kotlin_cfg)
 

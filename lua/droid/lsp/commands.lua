@@ -49,7 +49,8 @@ end
 function M.setup()
     local cmd = vim.api.nvim_create_user_command
 
-    -- Organize Imports (Kotlin)
+    -- Add the missing imports, then organize them all (Kotlin). A name with
+    -- several candidates gets none, its quick fix asks which.
     cmd("DroidImports", function()
         local c, name = need_client()
         if not c then
@@ -57,13 +58,30 @@ function M.setup()
         end
 
         if name == "kotlin_ls" then
-            client.run_command_on("kotlin_ls", "kotlin.organize.imports", { vim.uri_from_bufnr(0) }, function(err)
-                if err then
+            local buf = vim.api.nvim_get_current_buf()
+            local function run(command, what, on_done)
+                client.run_command_on("kotlin_ls", command, { vim.uri_from_bufnr(buf) }, function(err)
                     vim.schedule(function()
-                        vim.notify("Organize imports: " .. tostring(err), vim.log.levels.ERROR)
+                        if err then
+                            vim.notify(what .. ": " .. tostring(err), vim.log.levels.ERROR)
+                        end
+                        if on_done then
+                            on_done()
+                        end
                     end)
-                end
-            end)
+                end, buf)
+            end
+            local function organize()
+                run("kotlin.organize.imports", "Organize imports")
+            end
+            -- kotlin-lsp 271.4960.0 and later.
+            local actions = c.server_capabilities.codeActionProvider
+            local kinds = type(actions) == "table" and actions.codeActionKinds or {}
+            if vim.tbl_contains(kinds, "source.addMissingImports") then
+                run("kotlin.add.missing.imports", "Add missing imports", organize)
+            else
+                organize()
+            end
         else
             vim.notify("Organize imports not supported for " .. (name or "unknown LSP"), vim.log.levels.WARN)
         end
