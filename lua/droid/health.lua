@@ -211,6 +211,13 @@ local function check_sdk_tools()
     else
         h.info "scrcpy not found (optional, needed only for :DroidMirror)"
     end
+
+    local converter = require("droid.image").converter_jar()
+    if converter then
+        h.ok("SVG converter: " .. converter)
+    else
+        h.info "SDK command-line tools not found (optional, :DroidImagePicker needs them to convert an SVG)"
+    end
 end
 
 --- Report one language server: where it was found and whether it is attached.
