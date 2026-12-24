@@ -451,6 +451,58 @@ check("a declaration's name is found past its annotations", function()
     assert(at.line == 2 and at.character == 8, vim.inspect(at))
 end)
 
+local popup = require "droid.popup"
+
+check("the list at the cursor jumps to the exact place and keeps unsaved changes", function()
+    local file = vim.fn.tempname() .. ".txt"
+    vim.fn.writefile({ "one", "two Button()", "three Button()" }, file)
+    vim.cmd.edit(vim.fn.fnameescape(file))
+    vim.api.nvim_buf_set_lines(0, 0, 1, false, { "unsaved" })
+    local origin, buf = vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf()
+    local items = {
+        { filename = file, lnum = 2, col = 5, text = "two Button()" },
+        { filename = file, lnum = 3, col = 7, text = "  three   Button()" },
+    }
+    local function press(key)
+        vim.api.nvim_feedkeys(vim.keycode(key), "xt", false)
+    end
+
+    popup.show("Usages of Button", items)
+    local win = vim.api.nvim_get_current_win()
+    assert(win ~= origin and vim.api.nvim_win_get_config(win).relative ~= "", "no floating list")
+    assert(vim.api.nvim_get_current_line():find("two Button()", 1, true), vim.api.nvim_get_current_line())
+    press "j<CR>"
+    assert(vim.api.nvim_get_current_win() == origin and not vim.api.nvim_win_is_valid(win), "list still open")
+    assert(vim.deep_equal(vim.api.nvim_win_get_cursor(0), { 3, 6 }), vim.inspect(vim.api.nvim_win_get_cursor(0)))
+    assert(vim.api.nvim_get_current_buf() == buf and vim.fn.getline(1) == "unsaved" and vim.bo.modified, "lost changes")
+
+    popup.show("Usages of Button", { items[1] })
+    assert(vim.api.nvim_get_current_win() == origin, "a lone usage opened a list")
+    assert(vim.deep_equal(vim.api.nvim_win_get_cursor(0), { 2, 4 }))
+
+    popup.show("Usages of Button", items)
+    press "<Esc>"
+    assert(vim.api.nvim_get_current_win() == origin and vim.fn.line "." == 2, "closing moved the cursor")
+
+    popup.show("Usages of Button", items)
+    press "<C-q>"
+    assert(vim.fn.getqflist({ title = 0 }).title == "Usages of Button" and #vim.fn.getqflist() == 2)
+    vim.cmd "cclose"
+    vim.bo[buf].modified = false
+end)
+
+check("files with the same name show their path in the list", function()
+    local lines = popup._lines {
+        { filename = "/p/a/Main.kt", lnum = 1, text = " x" },
+        { filename = "/p/b/Main.kt", lnum = 20, text = "y" },
+        { filename = "/p/b/Other.kt", lnum = 3, text = "z" },
+    }
+    assert(
+        vim.deep_equal(lines, { "/p/a/Main.kt:1   x", "/p/b/Main.kt:20  y", "Other.kt:3       z" }),
+        vim.inspect(lines)
+    )
+end)
+
 local versions = require "droid.versions"
 
 check("the newest stable version wins over previews and dates", function()
