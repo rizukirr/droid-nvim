@@ -1040,3 +1040,221 @@ check(":DroidPreview does not build without a saved file in a module", function(
     assert(notified "DroidPreview requires android-cli", vim.inspect(notes))
     assert(not vim.uv.fs_stat(preview_log), "android-cli ran")
 end)
+
+-- A Gradle project of several modules, and fake `zenity` and `java` commands:
+-- the dialog answers with $FAKE_IMAGE, the converter with $FAKE_XML.
+local image_project = vim.fs.normalize(vim.fs.joinpath(root, "images"))
+local pictures = vim.fs.joinpath(root, "pictures")
+local fake_bin = vim.fs.joinpath(root, "image-bin")
+write(vim.fs.joinpath(image_project, "settings.gradle.kts"), { "" })
+write(vim.fs.joinpath(image_project, "build.gradle.kts"), { "" })
+write(vim.fs.joinpath(image_project, "app/build.gradle.kts"), { "" })
+write(vim.fs.joinpath(image_project, "core/ui/build.gradle"), { "" })
+write(vim.fs.joinpath(image_project, "core/ui/src/androidMain/kotlin/A.kt"), { "" })
+write(vim.fs.joinpath(image_project, "buildSrc/build.gradle.kts"), { "" })
+write(vim.fs.joinpath(image_project, "build-logic/settings.gradle.kts"), { "" })
+write(vim.fs.joinpath(image_project, "build-logic/convention/build.gradle.kts"), { "" })
+write(
+    vim.fs.joinpath(fake_bin, "zenity"),
+    { "#!/bin/sh", '[ -n "$FAKE_IMAGE" ] && echo "$FAKE_IMAGE" || exit 1' },
+    true
+)
+write(vim.fs.joinpath(fake_bin, "bin", "java"), {
+    "#!/bin/sh",
+    'printf "%s" "$FAKE_WARNING" >&2',
+    '[ -n "$FAKE_XML" ] && printf "%s" "$FAKE_XML" || exit 1',
+}, true)
+
+--- Run :DroidImagePicker on a picture until it has notified or, when nothing
+--- is to be said, for a moment.
+local function pick_image(name, module, content)
+    local picture = name and vim.fs.joinpath(pictures, name) or nil
+    if picture then
+        write(picture, { content or name })
+    end
+    answers["Select module for the image:"] = function(items)
+        return vim.iter(items):find(function(item)
+            return item.path == module
+        end)
+    end
+    local saved = { path = vim.env.PATH, display = vim.env.DISPLAY, java = vim.env.JAVA_HOME }
+    vim.env.PATH, vim.env.DISPLAY = fake_bin .. ":" .. saved.path, ":0"
+    vim.env.JAVA_HOME, vim.env.FAKE_IMAGE = fake_bin, picture
+    vim.cmd "enew"
+    vim.cmd.cd(image_project)
+    notes, selects = {}, {}
+    vim.cmd "DroidImagePicker"
+    vim.wait(picture and 3000 or 200, function()
+        return #notes > 0
+    end, 10)
+    vim.env.PATH, vim.env.DISPLAY, vim.env.JAVA_HOME = saved.path, saved.display, saved.java
+end
+
+local function saved_image(rel)
+    local path = vim.fs.joinpath(image_project, rel)
+    return vim.uv.fs_stat(path) and table.concat(vim.fn.readfile(path), "\n") or nil
+end
+
+check(":DroidImagePicker saves an image in the picked module's res/drawable", function()
+    answers["How to add this image?"] = "Put as is (res/drawable)"
+    pick_image("My Icon-2.PNG", ":app")
+    assert(saved_image "app/src/main/res/drawable/my_icon_2.png" == "My Icon-2.PNG", vim.inspect(notes))
+    local paths = vim.tbl_map(function(item)
+        return item.path
+    end, selects[2].items)
+    assert(vim.deep_equal(paths, { ":app", ":core:ui" }), vim.inspect(paths))
+    pick_image("button.9.png", ":core:ui")
+    assert(saved_image "core/ui/src/androidMain/res/drawable/button.9.png", vim.inspect(notes))
+end)
+
+check(":DroidImagePicker asks for another name instead of overwriting", function()
+    local input, prompts = vim.ui.input, {}
+    vim.ui.input = function(opts, on_answer)
+        table.insert(prompts, opts.default)
+        on_answer(opts.default)
+    end
+    pick_image("My_Icon_2.webp", ":app")
+    vim.ui.input = input
+    assert(vim.deep_equal(prompts, { "my_icon_2_2" }), vim.inspect(prompts))
+    assert(saved_image "app/src/main/res/drawable/my_icon_2.png" == "My Icon-2.PNG")
+    assert(saved_image "app/src/main/res/drawable/my_icon_2_2.webp", vim.inspect(notes))
+end)
+
+check(":DroidImagePicker converts an SVG, or keeps it in res/raw", function()
+    local jar = vim.fs.joinpath(sdk, "cmdline-tools", "latest", "lib", "lint-classpath.jar")
+    answers["Convert this SVG?"] = "Convert to vector XML (res/drawable)"
+    vim.env.FAKE_XML = "<vector/>"
+    pick_image("logo.svg", ":app")
+    assert(notified "cmdline-tools/latest" and not saved_image "app/src/main/res/drawable/logo.xml", vim.inspect(notes))
+
+    write(jar, { "" })
+    pick_image("logo.svg", ":app")
+    assert(saved_image "app/src/main/res/drawable/logo.xml" == "<vector/>", vim.inspect(notes))
+    vim.env.FAKE_WARNING = "ERROR @ line 1: <filter> is not supported"
+    pick_image("glow.svg", ":app")
+    assert(
+        saved_image "app/src/main/res/drawable/glow.xml" and notified "<filter> is not supported",
+        vim.inspect(notes)
+    )
+
+    vim.env.FAKE_XML = nil
+    pick_image("broken.svg", ":app")
+    assert(notified "SVG not converted" and not saved_image "app/src/main/res/drawable/broken.xml", vim.inspect(notes))
+    vim.env.FAKE_WARNING = nil
+
+    answers["Convert this SVG?"] = "Keep as SVG (res/raw)"
+    pick_image("logo.svg", ":app")
+    assert(saved_image "app/src/main/res/raw/logo.svg" == "logo.svg", vim.inspect(notes))
+end)
+
+check(":DroidImagePicker refuses what Android cannot draw, and does nothing on cancel", function()
+    pick_image("photo.heic", ":app")
+    assert(notified "no drawable of type .heic" and #selects == 0, vim.inspect(notes))
+    pick_image(nil, ":app")
+    assert(#notes == 0 and #selects == 0, vim.inspect { notes, selects })
+end)
+
+check("resource names are valid in Android", function()
+    local name = require("droid.image")._resource_name
+    assert(name "24px-Home" == "img_24px_home", name "24px-Home")
+    assert(name "new" == "img_new" and name "_x_" == "x" and name "圖" == "image")
+end)
+
+check("modules come from the settings script", function()
+    local image = require "droid.image"
+    local dirs, complete = image._included(
+        [[
+        pluginManagement { repositories { maven { url = uri("https://x.y/z") }; google { content { includeGroup("a") } } } }
+        includeBuild("build-logic")
+        include(":app") // include(":gone")
+        /* include(":old") */
+        include(
+            ":core:ui",
+            ":core:data",
+        )
+        include ':legacy', 'plain'
+        include([
+            ':list',
+        ])
+        project(":legacy").projectDir = file("old/legacy")
+        project(':plain').projectDir = new File(rootDir, '../plain')
+        project(":app").projectDir = file("$rootDir/apps/main")
+        ]],
+        "/p/x"
+    )
+    assert(complete, "literal includes only")
+    assert(
+        vim.deep_equal(dirs, {
+            [":app"] = "/p/x/apps/main",
+            [":core:ui"] = "/p/x/core/ui",
+            [":core:data"] = "/p/x/core/data",
+            [":legacy"] = "/p/x/old/legacy",
+            [":plain"] = "/p/plain",
+            [":list"] = "/p/x/list",
+        }),
+        vim.inspect(dirs)
+    )
+    _, complete = image._included('include(":app")\nlistOf("a").forEach { include(it) }', "/p")
+    assert(not complete)
+    _, complete = image._included('include(":feature:$name")', "/p")
+    assert(not complete)
+
+    -- A folder that is not included is no module, and a custom build script name does not matter.
+    local project = vim.fs.normalize(vim.fs.joinpath(root, "included"))
+    write(vim.fs.joinpath(project, "settings.gradle"), { "include ':app', ':feature'" })
+    write(vim.fs.joinpath(project, "app/build.gradle"), { "" })
+    write(vim.fs.joinpath(project, "feature/feature.gradle"), { "" })
+    write(vim.fs.joinpath(project, "sample/build.gradle"), { "" })
+    local paths = vim.tbl_map(function(module)
+        return module.path
+    end, image._modules(project))
+    assert(vim.deep_equal(paths, { ":app", ":feature" }), vim.inspect(paths))
+end)
+
+check(":DroidImagePicker creates density images", function()
+    local java = vim.fs.joinpath(fake_bin, "bin", "java")
+    local args = vim.fs.joinpath(root, "java-args")
+    write(java, { "#!/bin/sh", ('printf "%%s\\n" "$@" > "%s"'):format(args), "printf 48x48" }, true)
+    answers["How to add this image?"] = "Create density images (res/drawable-mdpi to -xxxhdpi)"
+    write(vim.fs.joinpath(image_project, "app/src/main/res/drawable-hdpi/star.webp"), { "" })
+    local input = vim.ui.input
+    vim.ui.input = function(opts, on_answer)
+        on_answer(opts.default)
+    end
+    pick_image("Star.png", ":app")
+    vim.ui.input = input
+    local got = vim.fn.readfile(args)
+    assert(vim.endswith(got[2], "java/DensityImages.java") and vim.endswith(got[3], "/Star.png"), vim.inspect(got))
+    assert(vim.endswith(got[4], "app/src/main/res") and got[5] == "star_2.png", vim.inspect(got))
+    assert(notified "48x48 dp", vim.inspect(notes))
+    -- A format the JDK cannot scale is saved without the question.
+    pick_image("photo.webp", ":app")
+    assert(#selects == 1 and saved_image "app/src/main/res/drawable/photo.webp", vim.inspect(selects))
+end)
+
+check("DensityImages.java scales an image for each density", function()
+    if vim.fn.executable "java" == 0 then
+        return
+    end
+    -- An 8x8 grey PNG with alpha, which Java2D would brighten.
+    local png = vim.fs.joinpath(root, "grey.png")
+    local file = assert(io.open(png, "wb"))
+    file:write(
+        vim.base64.decode "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAQAAABuBnYAAAAAEElEQVR42mNo+I8KGQZGAABhH1/BsNR/aAAAAABJRU5ErkJggg=="
+    )
+    file:close()
+    local res = vim.fs.joinpath(root, "scaled")
+    local out = vim.system({
+        "java",
+        "-Djava.awt.headless=true",
+        vim.api.nvim_get_runtime_file("java/DensityImages.java", false)[1],
+        png,
+        res,
+        "grey.png",
+    }):wait()
+    assert(out.code == 0 and out.stdout == "2x2", vim.inspect(out))
+    for density, width in pairs { mdpi = 2, hdpi = 3, xhdpi = 4, xxhdpi = 6, xxxhdpi = 8 } do
+        local data = assert(io.open(vim.fs.joinpath(res, "drawable-" .. density, "grey.png"), "rb")):read "*a"
+        assert(data:byte(20) == width and data:byte(24) == width, density)
+    end
+end)

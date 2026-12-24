@@ -277,6 +277,10 @@ function M.setup_commands()
         require("droid.preview").list()
     end, { desc = "Pick one of the module's Compose previews to render" })
 
+    vim.api.nvim_create_user_command("DroidImagePicker", function()
+        require("droid.image").pick()
+    end, { desc = "Pick an image and add it to a module's resources, converting an SVG to a vector drawable" })
+
     -- Android Studio features, through android-cli. Studio must be running
     -- with the project open.
     local studio = require "droid.studio"
