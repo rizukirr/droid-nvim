@@ -10,14 +10,13 @@ local is_windows = vim.fn.has "win32" == 1
 --- Run a command for a few seconds at most and return its output, both
 --- streams together, or nil when it could not run.
 ---@param cmd string[]|nil
----@param env? table<string, string>
 ---@return string|nil
-local function output_of(cmd, env)
+local function output_of(cmd)
     if not cmd then
         return nil
     end
     local ok, result = pcall(function()
-        return vim.system(cmd, { text = true, env = env }):wait(10000)
+        return vim.system(cmd, { text = true }):wait(10000)
     end)
     if not ok then
         return nil
@@ -149,23 +148,6 @@ local function check_android_cli()
     end
 
     h.info "CLI-only commands available: :DroidPreview, :DroidScreenshot, :DroidLayout, :DroidDocs, :DroidCreate, :DroidSdk"
-
-    -- :DroidLint, :DroidDeclaration, :DroidUsages and :DroidVersions need
-    -- Studio running with the project open.
-    local registry_env = require("droid.studio").registry_env()
-    if registry_env then
-        h.info(
-            ("Android Studio registers in %s, not where android-cli looks, so droid points the CLI there"):format(
-                registry_env.ANDROID_USER_HOME
-            )
-        )
-    end
-    local studio = (output_of(cli.argv { "studio", "check" }, registry_env) or ""):match "(pid:.*)$"
-    if studio then
-        h.ok("Android Studio is running:\n" .. vim.trim(studio))
-    else
-        h.info "Android Studio is not running, so the Studio commands (:DroidLint, :DroidDeclaration, ...) are unavailable"
-    end
 end
 
 local function check_sdk_tools()
