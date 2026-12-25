@@ -143,7 +143,9 @@ On Neovim 0.13+ in a terminal with the kitty graphics protocol (kitty, Ghostty, 
 
 Away from a preview function, `:DroidPreview` renders the last preview of the project, so it works from any file. `:DroidPreviewList` picks from the module's previews. Custom annotations such as `@PreviewLightDark` work, and a module without a `debug` variant asks for one. The CLI keeps a renderer running for 10 minutes after the last render, `android preview release` stops it.
 
-The picture is drawn over the window, so a popup that overlaps it is hidden there. Neovim's image support is experimental.
+A function with several `@Preview`s gets a tab for each. `:DroidPreviewNext` and `:DroidPreviewPrev` switch between them from the code, `<Tab>` and `<S-Tab>` in the preview window, or click a tab. Saving stays on the same tab. A tab is called after the preview's `name`. Without one it is "Default", its arguments such as "Night", or "Variant 1" when several previews have no name.
+
+The picture is drawn behind text, so messages and popups over it stay visible. A colorscheme that sets a background makes the picture cover the background of popups, though not their text. Neovim's image support is experimental.
 
 ## Language servers
 
@@ -256,6 +258,7 @@ The dialog needs `zenity` or `kdialog` on Linux. Without one, droid asks for the
 | `:DroidPreviewList` | Pick one of the module's previews to render |
 | `:DroidPreviewHide`, `:DroidPreviewShow` | Hide the preview, or show it again without rendering |
 | `:DroidPreviewToggle` | Hide the preview when it is open, show it when it is hidden |
+| `:DroidPreviewNext`, `:DroidPreviewPrev` | Switch between the pictures of a function with several `@Preview`s |
 | `:DroidScreenshot [path]` | Capture the device screen and open it. `!` labels the UI elements |
 | `:DroidLayout` | Show the UI tree of the device screen as JSON. `!` includes hidden elements |
 | `:DroidDocs <query>` | Search the Android Knowledge Base and open a result |
@@ -322,6 +325,8 @@ vim.keymap.set("n", "<leader>ae", ":DroidEmulator<CR>")
 vim.keymap.set("n", "<leader>al", ":DroidLogcat<CR>")
 vim.keymap.set("n", "<leader>ap", ":DroidPreview<CR>")
 vim.keymap.set("n", "<leader>aP", ":DroidPreviewList<CR>")
+vim.keymap.set("n", "<leader>an", ":DroidPreviewNext<CR>")
+vim.keymap.set("n", "<leader>aN", ":DroidPreviewPrev<CR>")
 vim.keymap.set("n", "<leader>ao", ":DroidImports<CR>")
 vim.keymap.set("n", "<leader>gt", ":DroidGoToTest<CR>")
 vim.api.nvim_create_autocmd("LspAttach", {

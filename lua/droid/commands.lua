@@ -289,6 +289,14 @@ function M.setup_commands()
         require("droid.preview").toggle()
     end, { desc = "Hide the preview, or show it again without rendering it" })
 
+    vim.api.nvim_create_user_command("DroidPreviewNext", function()
+        require("droid.preview").step(1)
+    end, { desc = "Show the function's next preview" })
+
+    vim.api.nvim_create_user_command("DroidPreviewPrev", function()
+        require("droid.preview").step(-1)
+    end, { desc = "Show the function's previous preview" })
+
     vim.api.nvim_create_user_command("DroidImagePicker", function()
         require("droid.image").pick()
     end, { desc = "Pick images and add them to a module's resources, converting SVGs to vector drawables" })

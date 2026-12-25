@@ -126,8 +126,9 @@ end
 ---@param text string Kotlin source
 ---@param row integer 1-based
 ---@param filename string names the class of top-level functions
----@return { name: string, fqn: string, annotated: boolean }|nil `annotated` when
----it carries an annotation besides @Composable, so it may be a preview
+---@return { name: string, fqn: string, annotated: boolean, first: integer, at: integer }|nil `annotated`
+---when it carries an annotation besides @Composable, so it may be a preview. `first` is the line of its
+---first annotation, `at` the one with its name
 function M._function_at(text, row, filename)
     local lines = code_lines(text)
     local srclines = vim.split(text, "\n", { plain = true })
@@ -181,7 +182,7 @@ function M._function_at(text, row, filename)
     if package then
         fqn = package:gsub("`", "") .. "." .. fqn
     end
-    return { name = name, fqn = fqn, annotated = annotated }
+    return { name = name, fqn = fqn, annotated = annotated, first = first, at = at }
 end
 
 --- Split a render's results into the pictures worth opening and the errors.
@@ -211,11 +212,111 @@ local function read_results(results)
 end
 
 --- What a picture shows, from its file name: the function, the preview's own
---- name and its number, without the hash in between.
+--- name and its number, without the hashes in between.
 ---@param path string
 ---@return string
 local function label(path)
-    return (vim.fs.basename(path):gsub("%.png$", ""):gsub("_%x%x%x%x%x%x%x%x(_%d+)$", "%1"))
+    local name, number = vim.fs.basename(path):gsub("%.png$", ""):match "^(.*)(_%d+)$"
+    if not name then
+        return (vim.fs.basename(path):gsub("%.png$", ""))
+    end
+    local stripped
+    repeat
+        name, stripped = name:gsub("_%x%x%x%x%x%x%x%x$", "")
+    until stripped == 0
+    return name .. number
+end
+
+--- The arguments of each `@Preview(...)` without a name above a function.
+---@param text string Kotlin source
+---@param target { name: string, fqn: string, file: string }
+---@return string[]
+local function unnamed_arguments(text, target)
+    local lines = vim.split(text, "\n", { plain = true })
+    for row, line in ipairs(lines) do
+        if line:find("%f[%w]fun%s+`?" .. vim.pesc(target.name) .. "`?%s*%(") then
+            local found = M._function_at(text, row, target.file)
+            if found and found.fqn == target.fqn then
+                local above = {}
+                for i = found.first, found.at do
+                    table.insert(above, (lines[i]:gsub("^%s*//.*", "")))
+                end
+                local all = {}
+                for arguments in table.concat(above, " "):gmatch "@[%w_.]*%f[%w]Preview%s*(%b())" do
+                    arguments = vim.trim(arguments:sub(2, -2):gsub("%s+", " "):gsub(",%s*$", ""))
+                    if arguments ~= "" and not arguments:find "%f[%w]name%s*=" and not arguments:find '^"' then
+                        table.insert(all, arguments)
+                    end
+                end
+                return all
+            end
+        end
+    end
+    return {}
+end
+
+--- A tab's name for the arguments of an unnamed preview.
+---@param arguments string
+---@return string
+local function describe(arguments)
+    local mode = arguments:match "^uiMode%s*=%s*([^,]+)$"
+    if mode and (mode:find "NIGHT_YES" or mode == "32" or mode == "33" or mode == "0x20" or mode == "0x21") then
+        return "Night"
+    end
+    return vim.fn.strcharlen(arguments) > 30 and vim.fn.strcharpart(arguments, 0, 29) .. "…" or arguments
+end
+
+--- Short names that tell the pictures of one function apart. A file is named
+--- after the function, the preview's name if it has one, a hash of its
+--- arguments if it has any, a hash of its parameter provider if it has one,
+--- and a number.
+---@param images string[]
+---@param target { name: string, fqn: string, file: string }
+---@param text string the function's source
+---@return string[]
+function M._tab_names(images, target, text)
+    local parts, last_hash = {}, nil
+    local same_hash = #images > 1
+    for i, path in ipairs(images) do
+        local rest, number = vim.fs.basename(path):gsub("%.png$", ""):match "^(.*)_(%d+)$"
+        rest = rest or vim.fs.basename(path)
+        if vim.startswith(rest, target.name) then
+            rest = rest:sub(#target.name + 1)
+        end
+        local hash = rest:match "_(%x%x%x%x%x%x%x%x)$"
+        last_hash = last_hash or hash
+        same_hash = same_hash and hash ~= nil and hash == last_hash
+        parts[i] = { rest = rest, number = tonumber(number) or 0 }
+    end
+
+    local counts, variants = {}, {}
+    for _, part in ipairs(parts) do
+        -- The hash they all end in is the provider's.
+        part.rest = same_hash and part.rest:sub(1, -10) or part.rest
+        part.key = part.rest
+        counts[part.key] = (counts[part.key] or 0) + 1
+        local name = part.rest:gsub("_%x%x%x%x%x%x%x%x$", ""):gsub("^_", "")
+        if name ~= "" then
+            part.name = name
+        elseif part.rest == "" then
+            part.name = "Default"
+        elseif not vim.list_contains(variants, part.key) then
+            table.insert(variants, part.key)
+        end
+    end
+
+    local arguments = #variants > 0 and unnamed_arguments(text, target) or {}
+    local names = {}
+    for i, part in ipairs(parts) do
+        local name = part.name
+        if not name then
+            -- With several, nothing says which arguments gave which hash.
+            name = #variants == 1 and #arguments == 1 and describe(arguments[1])
+                or "Variant " .. vim.fn.index(variants, part.key) + 1
+        end
+        names[i] = counts[part.key] > 1 and ("%s %d"):format(name, part.number + 1) or name
+    end
+    return names
 end
 
 --- A PNG's width and height in pixels, from its header.
@@ -276,15 +377,41 @@ local function read_png(path)
     return data, px_w, px_h
 end
 
+--- Where a picture goes in the terminal's stack: behind all text, so messages
+--- and popups over it stay readable. Without a background of its own, Neovim
+--- leaves the terminal's, and the picture can go behind the background of
+--- popups too. Otherwise that background would cover it.
+---@return integer
+local function layer()
+    local normal = vim.api.nvim_get_hl(0, { name = "Normal", link = false })
+    local background = normal.bg
+    if not vim.o.termguicolors then
+        background = normal.ctermbg
+    end
+    -- Below half the lowest number, the kitty protocol draws behind backgrounds.
+    return background and -1 or -1073741825
+end
+
+---@param names string[]
+---@param index integer
+---@param by integer
+---@return integer
+local function step(names, index, by)
+    return (index - 1 + by) % #names + 1
+end
+
 --- The last picture shown in a float, and how to close it while it is open.
----@type { path: string, close: fun()|nil }|nil
+---@type { images: string[], names: string[], index: integer, close: fun()|nil }|nil
 local float
 
 --- Show a picture in a centered floating window. q or <Esc> closes it, o
---- opens it in the system viewer.
----@param path string
+--- opens it in the system viewer, <Tab> and <S-Tab> go through the others.
+---@param images string[]
+---@param names string[]
+---@param index integer
 ---@return boolean shown
-local function show_float(path)
+local function show_float(images, names, index)
+    local path = images[index]
     local data, px_w, px_h = read_png(path)
     if not data then
         return false
@@ -302,15 +429,17 @@ local function show_float(path)
         height = height,
         style = "minimal",
         border = "rounded",
-        title = " " .. label(path) .. " ",
+        title = #images > 1 and (" %s (%d/%d) "):format(names[index], index, #images) or " " .. label(path) .. " ",
         title_pos = "center",
-        footer = " q close, o open in viewer ",
+        footer = #images > 1 and " <Tab> next, q close, o open in viewer " or " q close, o open in viewer ",
         footer_pos = "center",
     })
+    vim.wo[win].winhighlight = "NormalFloat:Normal"
     vim.cmd.redraw()
     local pos = vim.fn.win_screenpos(win)
     -- win_screenpos is the border's corner, the picture starts one cell in.
-    local id = vim.ui.img.set(data, { row = pos[1] + 1, col = pos[2] + 1, width = width, height = height, zindex = 50 })
+    local id =
+        vim.ui.img.set(data, { row = pos[1] + 1, col = pos[2] + 1, width = width, height = height, zindex = layer() })
 
     local group = vim.api.nvim_create_augroup("droid_preview_view", { clear = true })
     local function close()
@@ -321,7 +450,7 @@ local function show_float(path)
             vim.api.nvim_win_close(win, true)
         end
     end
-    float = { path = path, close = close }
+    float = { images = images, names = names, index = index, close = close }
     vim.api.nvim_create_autocmd("WinLeave", { group = group, buffer = buf, once = true, callback = close })
     vim.api.nvim_create_autocmd("VimResized", { group = group, once = true, callback = close })
     for _, key in ipairs { "q", "<Esc>" } do
@@ -331,6 +460,11 @@ local function show_float(path)
         close()
         vim.ui.open(path)
     end, { buffer = buf, nowait = true })
+    for key, by in pairs { ["<Tab>"] = 1, ["<S-Tab>"] = -1 } do
+        vim.keymap.set("n", key, function()
+            M.step(by)
+        end, { buffer = buf, nowait = true })
+    end
     return true
 end
 
@@ -350,6 +484,9 @@ local spinner = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇",
 ---@field text string[] centered in the window while there is no picture
 ---@field frame integer
 ---@field timer uv.uv_timer_t|nil
+---@field images string[] the function's pictures, a tab each
+---@field names string[] what the tabs are called
+---@field index integer the tab shown
 ---@field path string|nil
 ---@field data string|nil
 ---@field px_w integer|nil
@@ -408,9 +545,35 @@ local function draw_text()
     vim.bo[pane.buf].modifiable = false
 end
 
+--- The tabs of the winbar, from the first one that lets the shown one fit.
+---@param width integer
+---@return string
+local function tabline(width)
+    local from, used = pane.index, 0
+    for i = pane.index, 1, -1 do
+        used = used + vim.fn.strdisplaywidth(pane.names[i]) + 2
+        if used > width and i < pane.index then
+            break
+        end
+        from = i
+    end
+    local out = {}
+    for i = from, #pane.names do
+        local group = i == pane.index and "TabLineSel" or "TabLine"
+        local name = pane.names[i]:gsub("%%", "%%%%")
+        table.insert(out, ("%%%d@v:lua.require'droid.preview'._click@%%#%s# %s %%X"):format(i, group, name))
+    end
+    return table.concat(out) .. "%*"
+end
+
 local function draw_winbar()
-    local name = pane.data and label(pane.path) or pane.target.name
     local busy = pane.data and pane.status == "loading" and "  " .. spinner[pane.frame] .. " rendering" or ""
+    if pane.data and #pane.images > 1 then
+        local width = vim.api.nvim_win_get_width(pane.win) - vim.fn.strdisplaywidth(busy)
+        vim.wo[pane.win].winbar = tabline(width) .. busy
+        return
+    end
+    local name = pane.data and label(pane.path) or pane.target.name
     vim.wo[pane.win].winbar = (" " .. name .. busy):gsub("%%", "%%%%")
 end
 
@@ -434,7 +597,7 @@ local function draw_pane()
         col = info.wincol + math.floor((info.width - width) / 2),
         width = width,
         height = height,
-        zindex = 50,
+        zindex = layer(),
     }
     if pane.img and vim.deep_equal(opts, pane.placed) then
         return
@@ -514,6 +677,11 @@ local function open_window()
         cursorline = false,
         list = false,
         wrap = false,
+        -- The picture is behind the text, so nothing else may be drawn here.
+        colorcolumn = "",
+        cursorcolumn = false,
+        fillchars = "eob: ",
+        winhighlight = "NormalNC:Normal",
     } do
         vim.wo[win][option] = value
     end
@@ -522,7 +690,7 @@ local function open_window()
     vim.api.nvim_create_autocmd({ "VimResized", "TabEnter" }, { group = group, callback = redraw_pane })
     -- Resizing windows inside Neovim leaves the screen alone, so the picture
     -- only moves, without sending it again.
-    vim.api.nvim_create_autocmd("WinResized", { group = group, callback = draw_pane })
+    vim.api.nvim_create_autocmd({ "WinResized", "ColorScheme" }, { group = group, callback = draw_pane })
     vim.api.nvim_create_autocmd("TabLeave", { group = group, callback = hide_picture })
     vim.api.nvim_create_autocmd("WinClosed", { group = group, pattern = tostring(win), callback = hide_pane })
     vim.api.nvim_create_autocmd("BufWritePost", {
@@ -535,6 +703,11 @@ local function open_window()
         end,
     })
     vim.keymap.set("n", "q", hide_pane, { buffer = buf, nowait = true })
+    for key, by in pairs { ["<Tab>"] = 1, ["<S-Tab>"] = -1 } do
+        vim.keymap.set("n", key, function()
+            M.step(by)
+        end, { buffer = buf, nowait = true })
+    end
 end
 
 --- Open the window on the right, or keep the open one, and say the preview
@@ -546,11 +719,12 @@ local function pane_loading(target)
         drop_pane()
         float = nil
         pane = { win = -1, group = -1, buf = -1, tab = -1, target = target, text = {}, frame = 1 }
+        pane.images, pane.names, pane.index = {}, {}, 1
         open_window()
     end
     if pane.data and pane.target.fqn ~= target.fqn then
         hide_picture()
-        pane.data = nil
+        pane.data, pane.path = nil, nil
     end
     pane.target, pane.status = target, "loading"
     local function frame_text()
@@ -592,17 +766,18 @@ local function pane_failed(target, text)
 end
 
 --- Put a picture in the pane, for later when it is hidden.
----@param path string
+---@param images string[]
+---@param names string[]
+---@param index integer
 ---@return boolean shown
-local function show_pane(path)
-    local data, px_w, px_h = read_png(path)
+local function show_pane(images, names, index)
+    local data, px_w, px_h = read_png(images[index])
     if not data or not pane then
         return false
     end
-    stop_spinner()
     hide_picture()
-    pane.status, pane.text = nil, {}
-    pane.path, pane.data, pane.px_w, pane.px_h = path, data, px_w, px_h
+    pane.images, pane.names, pane.index = images, names, index
+    pane.path, pane.data, pane.px_w, pane.px_h = images[index], data, px_w, px_h
     vim.cmd.redraw()
     draw_pane()
     return true
@@ -611,26 +786,30 @@ end
 ---@param images string[]
 ---@param target droid.PreviewTarget
 local function open(images, target)
-    local in_pane = pane and pane.status == "loading" and pane.target.fqn == target.fqn
-    local function view(path)
-        if not path then
-            -- Nothing picked: a window with no picture has nothing to show.
-            if in_pane and pane and not pane.data then
-                drop_pane()
-            elseif in_pane and pane then
-                stop_spinner()
-                pane.status = nil
-                draw_pane()
+    local ok, source = pcall(vim.fn.readfile, target.file)
+    local names = M._tab_names(images, target, ok and table.concat(source, "\n") or "")
+    local index = 1
+    if pane and pane.status == "loading" and pane.target.fqn == target.fqn then
+        -- After a save, stay on the tab the pane showed.
+        local shown = pane.path and vim.fs.basename(pane.path)
+        for i, path in ipairs(images) do
+            if vim.fs.basename(path) == shown then
+                index = i
             end
+        end
+        stop_spinner()
+        pane.status, pane.text = nil, {}
+        if show_pane(images, names, index) then
             return
         end
-        local shown = false
-        if in_pane then
-            shown = show_pane(path)
-        elseif require("droid.config").get().preview.layout == "float" and draws_images() then
-            shown = show_float(path)
+    elseif require("droid.config").get().preview.layout == "float" and draws_images() then
+        if show_float(images, names, index) then
+            return
         end
-        if shown then
+    end
+
+    local function view(path)
+        if not path then
             return
         end
         local _, err = vim.ui.open(path)
@@ -642,16 +821,12 @@ local function open(images, target)
         view(images[1])
         return
     end
-    -- After a save, keep showing the picture the pane showed.
-    if in_pane and pane and pane.path then
-        for _, path in ipairs(images) do
-            if label(path) == label(pane.path) then
-                view(path)
-                return
-            end
-        end
-    end
-    vim.ui.select(images, { prompt = "Select preview to open:", format_item = label }, view)
+    vim.ui.select(images, {
+        prompt = "Select preview to open:",
+        format_item = function(path)
+            return names[vim.fn.index(images, path) + 1]
+        end,
+    }, view)
 end
 
 ---@class droid.PreviewTarget
@@ -929,7 +1104,7 @@ function M.show()
         return
     end
     if float then
-        show_float(float.path)
+        show_float(float.images, float.names, float.index)
     elseif not pane then
         vim.notify("No preview to show. Render one with :DroidPreview", vim.log.levels.WARN)
     else
@@ -945,6 +1120,31 @@ function M.toggle()
         M.hide()
     else
         M.show()
+    end
+end
+
+--- Show another picture of the function, going around at the ends.
+---@param by integer 1 for the next, -1 for the previous
+function M.step(by)
+    local shown = float or pane
+    if not shown or not is_visible() or pane and not float and not pane.data then
+        vim.notify("No preview is open", vim.log.levels.WARN)
+    elseif #shown.images < 2 then
+        vim.notify("This function has only one preview", vim.log.levels.INFO)
+    elseif float then
+        local current = float
+        current.close()
+        show_float(current.images, current.names, step(current.names, current.index, by))
+    else
+        show_pane(pane.images, pane.names, step(pane.names, pane.index, by))
+    end
+end
+
+--- A click on a tab in the winbar.
+---@param index integer
+function M._click(index)
+    if pane and pane.data and pane.images[index] then
+        show_pane(pane.images, pane.names, index)
     end
 end
 
