@@ -990,6 +990,112 @@ check(":DroidPreviewHide and :DroidPreviewShow bring the preview back without re
     config.layout, vim.ui.img = "split", real
 end)
 
+check("a function's previews get names that tell them apart", function()
+    local target = { name = "Home", fqn = "com.x.HomeKt.Home", file = "/p/Home.kt" }
+    local function names(annotations, ...)
+        local source = "package com.x\n\n" .. annotations .. "\n@Composable\nfun Home() {}\n"
+        local images = vim.tbl_map(function(name)
+            return "/out/" .. name .. ".png"
+        end, { ... })
+        return table.concat(require("droid.preview")._tab_names(images, target, source), "|")
+    end
+    local night = "@Preview(uiMode = AndroidUiModes.UI_MODE_NIGHT_YES)\n@Preview"
+    assert(names(night, "Home_0", "Home_5903a644_0") == "Default|Night")
+    assert(names('@Preview\n@Preview(locale = "id")', "Home_0", "Home_37fe2e01_0") == 'Default|locale = "id"')
+    assert(names("@PreviewLightDark", "Home_Dark_d19fbf1f_0", "Home_Light_b29dc7a7_0") == "Dark|Light")
+    local several = '@Preview(uiMode = 32)\n@Preview(fontScale = 2f)\n@Preview(name = "Big phone")'
+    local got = names(several, "Home_39fcf3fa_0", "Home_5903a644_0", "Home_Big phone_09618bc4_0")
+    assert(got == "Variant 1|Variant 2|Big phone", got)
+    -- A parameter provider gives several pictures per preview.
+    got = names("@Preview", "Home_83938631_0", "Home_83938631_1")
+    assert(got == "Default 1|Default 2", got)
+    got = names(night, "Home_5903a644_83938631_0", "Home_5903a644_83938631_1", "Home_83938631_0", "Home_83938631_1")
+    assert(got == "Night 1|Night 2|Default 1|Default 2", got)
+end)
+
+check("several previews show as tabs, behind any text", function()
+    local real, config = vim.ui.img, require("droid.config").get().preview
+    local calls = fake_img()
+    local function picture(name)
+        local path = vim.fs.joinpath(root, name)
+        assert(vim.uv.fs_copyfile(wide_png, path))
+        return path
+    end
+    local images = { picture "HomePreview_0.png", picture "HomePreview_Big_f428f5e1_0.png" }
+    local function sets()
+        return #vim.tbl_filter(function(call)
+            return call[1] == "set"
+        end, calls)
+    end
+    vim.cmd.only()
+    run_preview({ OUT = rendered(unpack(images)) }, 0)
+    vim.wait(5000, function()
+        return sets() == 1
+    end)
+    local code, wins = vim.api.nvim_get_current_win(), vim.api.nvim_tabpage_list_wins(0)
+    local function shown()
+        return vim.wo[wins[2]].winbar:match "TabLineSel# (.-) %%X"
+    end
+    assert(#selects == 0 and shown() == "Default", vim.inspect { selects, vim.wo[wins[2]].winbar })
+    assert(calls[1][3].zindex < 0, vim.inspect(calls))
+    vim.cmd "DroidPreviewNext"
+    assert(shown() == "Big" and sets() == 2 and vim.api.nvim_get_current_win() == code, vim.wo[wins[2]].winbar)
+
+    -- Rendering again stays on the tab.
+    run_preview({ OUT = rendered(unpack(images)) }, 0)
+    vim.wait(5000, function()
+        return sets() == 3
+    end)
+    assert(sets() == 3 and shown() == "Big", vim.wo[wins[2]].winbar)
+    vim.cmd "DroidPreviewNext"
+    assert(shown() == "Default", "it does not go around")
+    vim.cmd "DroidPreviewPrev"
+    assert(shown() == "Big", vim.wo[wins[2]].winbar)
+    vim.api.nvim_set_current_win(wins[2])
+    vim.api.nvim_feedkeys(vim.keycode "<Tab>", "xt", false)
+    assert(shown() == "Default", "<Tab> did nothing")
+    require("droid.preview")._click(2)
+    assert(shown() == "Big", "the click did nothing")
+    -- Hiding and showing stays on the tab too.
+    vim.cmd "DroidPreviewHide"
+    vim.cmd "DroidPreviewShow"
+    wins = vim.api.nvim_tabpage_list_wins(0)
+    assert(shown() == "Big", vim.wo[wins[2]].winbar)
+    vim.cmd "DroidPreviewHide"
+
+    -- With a background of its own, Neovim would cover a picture further back.
+    local normal = vim.api.nvim_get_hl(0, { name = "Normal" })
+    local colors = vim.o.termguicolors
+    vim.o.termguicolors = true
+    vim.api.nvim_set_hl(0, "Normal", { bg = "#101010" })
+    vim.cmd "DroidPreviewShow"
+    assert(calls[#calls][3].zindex == -1, vim.inspect(calls[#calls]))
+    vim.api.nvim_set_hl(0, "Normal", { fg = "#ffffff" })
+    vim.api.nvim_exec_autocmds("ColorScheme", {})
+    assert(calls[#calls][3].zindex < -1073741824, vim.inspect(calls[#calls]))
+    vim.api.nvim_set_hl(0, "Normal", normal)
+    vim.o.termguicolors = colors
+    vim.cmd "DroidPreviewHide"
+
+    config.layout = "float"
+    calls = fake_img()
+    run_preview({ OUT = rendered(unpack(images)) }, 0)
+    vim.wait(5000, function()
+        return sets() == 1
+    end)
+    local function title()
+        return vim.inspect(vim.api.nvim_win_get_config(0).title)
+    end
+    assert(title():find("Default (1/2)", 1, true), title())
+    vim.api.nvim_feedkeys(vim.keycode "<Tab>", "xt", false)
+    assert(title():find("Big (2/2)", 1, true), title())
+    vim.cmd "DroidPreviewHide"
+    vim.cmd "DroidPreviewShow"
+    assert(title():find("Big (2/2)", 1, true), title())
+    vim.cmd "DroidPreviewHide"
+    config.layout, vim.ui.img = "split", real
+end)
+
 check(":DroidPreview says why there is no picture", function()
     local issue = {
         severity = "ERROR",
