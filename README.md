@@ -290,6 +290,7 @@ kotlin-lsp has to finish importing the project first, which can take minutes the
 | `:DroidWorkspaceSymbols` | Workspace symbols in the location list |
 | `:DroidReferences` | References in the quickfix list |
 | `:DroidGoToTest` | Jump between a class and its tests |
+| `:DroidHover` | Signature and documentation of the symbol, also for Compose functions such as `Button`, where the server's own hover is empty |
 | `:DroidGoToSuper` | Jump to the declaration this one overrides |
 | `:DroidCallHierarchy [incoming\|outgoing]` | Calls to or from the symbol |
 | `:DroidTypeHierarchy [subtypes\|supertypes]` | Implementations or base types |
@@ -323,6 +324,13 @@ vim.keymap.set("n", "<leader>ap", ":DroidPreview<CR>")
 vim.keymap.set("n", "<leader>aP", ":DroidPreviewList<CR>")
 vim.keymap.set("n", "<leader>ao", ":DroidImports<CR>")
 vim.keymap.set("n", "<leader>gt", ":DroidGoToTest<CR>")
+vim.api.nvim_create_autocmd("LspAttach", {
+    callback = function(ev)
+        if vim.bo[ev.buf].filetype == "kotlin" then
+            vim.keymap.set("n", "K", "<cmd>DroidHover<CR>", { buffer = ev.buf })
+        end
+    end,
+})
 ```
 
 ## Known limitations
