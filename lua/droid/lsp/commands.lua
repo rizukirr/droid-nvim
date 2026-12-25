@@ -265,6 +265,10 @@ function M.setup()
     end, {})
 
     -- Jump to the declaration the one at the cursor overrides or implements (Kotlin LSP specific)
+    cmd("DroidHover", function()
+        require("droid.lsp.kotlin.hover").show()
+    end, { desc = "Show the signature and documentation of the symbol" })
+
     cmd("DroidGoToSuper", function()
         require("droid.lsp.kotlin.super_declarations").go()
     end, {})

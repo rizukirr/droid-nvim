@@ -451,6 +451,33 @@ check("a declaration's name is found past its annotations", function()
     assert(at.line == 2 and at.character == 8, vim.inspect(at))
 end)
 
+local hover = require "droid.lsp.kotlin.hover"
+
+check("a decompiled Compose function becomes a readable signature", function()
+    local lines = hover._signature(table.concat({
+        "@androidx.compose.runtime.Composable",
+        '@androidx.compose.runtime.ComposableInferredTarget(scheme = "[androidx.compose.ui.UiComposable[a]]")',
+        "public fun Button(onClick: () -> kotlin.Unit, sizes: kotlin.collections.Map<kotlin.Int, kotlin.Int> = COMPILED_CODE, "
+            .. "content: @androidx.compose.runtime.Composable androidx.compose.foundation.layout.RowScope.() -> kotlin.Unit)"
+            .. ": kotlin.Unit { /* compiled code */ }",
+    }, "\n"))
+    assert(
+        vim.deep_equal(lines, {
+            "@Composable",
+            "public fun Button(",
+            "    onClick: () -> Unit,",
+            "    sizes: Map<Int, Int> = ...,",
+            "    content: @Composable RowScope.() -> Unit,",
+            "): Unit",
+        }),
+        vim.inspect(lines)
+    )
+    assert(
+        vim.deep_equal(hover._signature "public fun a(): kotlin.Int { /* compiled code */ }", { "public fun a(): Int" })
+    )
+    assert(vim.deep_equal(hover._signature "public val b: kotlin.Int { /* compiled code */ }", { "public val b: Int" }))
+end)
+
 local popup = require "droid.popup"
 
 check("the list at the cursor jumps to the exact place and keeps unsaved changes", function()
